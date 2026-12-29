@@ -1,0 +1,566 @@
+:root {
+  --hud-color: #62ffb2;
+  --hud-color-dim: rgba(98, 255, 178, 0.42);
+  --hud-color-soft: rgba(98, 255, 178, 0.16);
+  --hud-amber: #ffbe44;
+  --hud-red: #ff4a4a;
+  --hud-bg: rgba(8, 20, 18, 0.42);
+  --hud-shadow: 0 1px 4px rgba(0, 0, 0, 0.78), 0 0 8px rgba(98, 255, 178, 0.35);
+  --hud-font: 'Consolas', 'Cascadia Mono', 'SFMono-Regular', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1b2833;
+  font-family: var(--hud-font);
+  user-select: none;
+}
+
+#game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+#hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: var(--hud-color);
+  text-shadow: var(--hud-shadow);
+  z-index: 10;
+}
+
+.hud-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* Top-left compact badge */
+.hud-badge {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+
+.hud-badge strong {
+  font-size: 13px;
+  letter-spacing: 0.2em;
+}
+
+.hud-badge span {
+  font-size: 10px;
+  color: rgba(214, 255, 234, 0.76);
+}
+
+/* Heading tape */
+.hud-heading {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-heading-readout {
+  min-width: 58px;
+  text-align: center;
+  padding: 2px 8px;
+  border: 1px solid var(--hud-color-dim);
+  background: var(--hud-bg);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hud-heading-window {
+  position: relative;
+  width: 100%;
+  height: 28px;
+  overflow: hidden;
+  border-top: 1px solid var(--hud-color-dim);
+  border-bottom: 1px solid var(--hud-color-dim);
+  background: linear-gradient(
+    90deg,
+    rgba(8, 20, 18, 0) 0%,
+    rgba(8, 20, 18, 0.35) 18%,
+    rgba(8, 20, 18, 0.35) 82%,
+    rgba(8, 20, 18, 0) 100%
+  );
+  mask-image: linear-gradient(90deg, transparent 0%, black 18%, black 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 18%, black 82%, transparent 100%);
+}
+
+.hud-heading-strip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  will-change: transform;
+}
+
+.hud-heading-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.hud-heading-tick::before {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 6px;
+  background: var(--hud-color);
+  opacity: 0.72;
+  margin-bottom: 3px;
+}
+
+.hud-heading-tick.major::before {
+  height: 10px;
+  width: 2px;
+  opacity: 0.95;
+}
+
+.hud-heading-tick.cardinal {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hud-heading-caret {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--hud-color);
+}
+
+/* Artificial Horizon / Center Reticle */
+.hud-horizon-container {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 300px;
+  height: 300px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hud-horizon-mask {
+  position: absolute;
+  inset: 0;
+  mask-image: radial-gradient(circle, black 55%, rgba(0, 0, 0, 0.55) 74%, transparent 100%);
+  -webkit-mask-image: radial-gradient(circle, black 55%, rgba(0, 0, 0, 0.55) 74%, transparent 100%);
+}
+
+.hud-pitch-world {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.hud-pitch-ladder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.hud-horizon-line {
+  position: absolute;
+  left: -135px;
+  top: -1px;
+  width: 270px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--hud-color) 0%,
+    var(--hud-color) 37%,
+    transparent 37%,
+    transparent 63%,
+    var(--hud-color) 63%,
+    var(--hud-color) 100%
+  );
+  opacity: 0.92;
+  box-shadow: 0 0 6px rgba(98, 255, 178, 0.45);
+}
+
+.hud-pitch-rung {
+  position: absolute;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.hud-pitch-rung-bar {
+  position: absolute;
+  top: 0;
+  width: 44px;
+  height: 1.5px;
+  background: var(--hud-color);
+  opacity: 0.8;
+}
+
+.hud-pitch-rung-bar.left {
+  right: 28px;
+}
+
+.hud-pitch-rung-bar.right {
+  left: 28px;
+}
+
+.hud-pitch-rung-bar.negative {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--hud-color) 0px,
+    var(--hud-color) 6px,
+    transparent 6px,
+    transparent 11px
+  );
+}
+
+.hud-pitch-rung-bar.left::after,
+.hud-pitch-rung-bar.right::after {
+  content: '';
+  position: absolute;
+  width: 1.5px;
+  height: 6px;
+  background: var(--hud-color);
+}
+
+.hud-pitch-rung.positive .hud-pitch-rung-bar.left::after {
+  right: 0;
+  top: 0;
+}
+.hud-pitch-rung.positive .hud-pitch-rung-bar.right::after {
+  left: 0;
+  top: 0;
+}
+.hud-pitch-rung.negative .hud-pitch-rung-bar.left::after {
+  right: 0;
+  bottom: 0;
+}
+.hud-pitch-rung.negative .hud-pitch-rung-bar.right::after {
+  left: 0;
+  bottom: 0;
+}
+
+.hud-pitch-label {
+  position: absolute;
+  top: -6px;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.hud-pitch-label.left {
+  right: 77px;
+}
+.hud-pitch-label.right {
+  left: 77px;
+}
+
+/* Fixed center aircraft reference symbol */
+.hud-aircraft-symbol {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 58px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+}
+
+.hud-bank-indicator {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.hud-bank-pointer {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin-left: -4px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid var(--hud-color);
+  transform-origin: 4px 106px;
+  will-change: transform;
+}
+
+/* Left & Right primary flight boxes */
+.hud-side-panel {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hud-side-panel.left {
+  left: max(22px, calc(50% - 310px));
+  align-items: flex-end;
+}
+
+.hud-side-panel.right {
+  right: max(22px, calc(50% - 310px));
+  align-items: flex-start;
+}
+
+.hud-readout-box {
+  min-width: 112px;
+  padding: 6px 10px;
+  border: 1px solid var(--hud-color-dim);
+  background: var(--hud-bg);
+  backdrop-filter: blur(2px);
+}
+
+.hud-side-panel.left .hud-readout-box {
+  border-right: 3px solid var(--hud-color);
+  text-align: right;
+}
+
+.hud-side-panel.right .hud-readout-box {
+  border-left: 3px solid var(--hud-color);
+  text-align: left;
+}
+
+.hud-readout-label {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  opacity: 0.78;
+}
+
+.hud-readout-value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-readout-sub {
+  font-size: 11px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Throttle Gauge */
+.hud-throttle-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-throttle-bar {
+  position: relative;
+  width: 14px;
+  height: 120px;
+  border: 1px solid var(--hud-color-dim);
+  background: var(--hud-bg);
+  overflow: hidden;
+}
+
+.hud-throttle-fill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 50%;
+  background: linear-gradient(0deg, rgba(98, 255, 178, 0.72), rgba(162, 255, 209, 0.96));
+  transition: background 120ms ease;
+}
+
+.hud-throttle-fill.high {
+  background: linear-gradient(0deg, rgba(255, 180, 60, 0.82), rgba(255, 232, 145, 0.98));
+}
+
+.hud-throttle-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-throttle-meta strong {
+  font-size: 16px;
+}
+
+/* Compact Aero Telemetry Strip */
+.hud-aero-strip {
+  position: absolute;
+  top: calc(50% + 162px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 18px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 3px 10px;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-color-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-aero-strip span strong {
+  font-size: 12px;
+}
+
+/* Stall Warning Banner */
+.hud-stall-banner {
+  position: absolute;
+  top: calc(50% - 178px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 18px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  border: 2px solid transparent;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.hud-stall-banner.warning {
+  opacity: 1;
+  color: var(--hud-amber);
+  border-color: var(--hud-amber);
+  background: rgba(45, 28, 4, 0.65);
+  text-shadow: 0 0 10px rgba(255, 190, 68, 0.7);
+  animation: hud-pulse 0.7s ease-in-out infinite alternate;
+}
+
+.hud-stall-banner.critical {
+  opacity: 1;
+  color: #fff;
+  border-color: var(--hud-red);
+  background: rgba(168, 22, 22, 0.85);
+  text-shadow: 0 0 12px rgba(255, 74, 74, 0.9);
+  animation: hud-flash 0.28s steps(2, start) infinite;
+}
+
+@keyframes hud-pulse {
+  from {
+    opacity: 0.68;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hud-flash {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* Bottom controls legend */
+.hud-controls {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  padding: 6px 14px;
+  background: rgba(8, 20, 18, 0.5);
+  border: 1px solid var(--hud-color-dim);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: rgba(218, 255, 236, 0.92);
+  white-space: nowrap;
+}
+
+.hud-controls kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 4px;
+  border: 1px solid var(--hud-color-dim);
+  background: rgba(98, 255, 178, 0.12);
+  color: var(--hud-color);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Crisp reset flash toast */
+.hud-toast {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-color);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.hud-toast.visible {
+  opacity: 1;
+}
+
+@media (max-width: 780px) {
+  .hud-side-panel.left {
+    left: 10px;
+  }
+  .hud-side-panel.right {
+    right: 10px;
+  }
+  .hud-horizon-container {
+    width: 220px;
+    height: 220px;
+  }
+  .hud-controls {
+    font-size: 10px;
+    white-space: normal;
+    width: calc(100vw - 24px);
+  }
+}
