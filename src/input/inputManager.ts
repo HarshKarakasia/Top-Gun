@@ -1,12 +1,15 @@
+import type { CameraOrbitInput } from '../camera/chaseCamera';
 import { GAME_CONFIG } from '../config';
 import type { FlightControls } from '../physics/types';
 
 export interface InputActions {
   reset: boolean;
   toggleGear: boolean;
-  toggleFlaps: boolean;
+  cycleFlaps: boolean;
   toggleAirbrake: boolean;
-  toggleAoaLimiter: boolean;
+  toggleParkingBrake: boolean;
+  toggleFbwLimiter: boolean;
+  toggleCamera: boolean;
   toggleDebug: boolean;
 }
 
@@ -16,11 +19,20 @@ export class InputManager {
   private readonly pending: InputActions = {
     reset: false,
     toggleGear: false,
-    toggleFlaps: false,
+    cycleFlaps: false,
     toggleAirbrake: false,
-    toggleAoaLimiter: false,
+    toggleParkingBrake: false,
+    toggleFbwLimiter: false,
+    toggleCamera: false,
     toggleDebug: false,
   };
+
+  private pendingPreset: CameraOrbitInput['preset'] = null;
+  private isDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
+  private dragAccumX = 0;
+  private dragAccumY = 0;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.gameCodes.has(event.code)) {
@@ -28,16 +40,22 @@ export class InputManager {
     }
 
     if (!event.repeat) {
-      if (this.matches(event.code, GAME_CONFIG.controls.reset)) this.pending.reset = true;
-      if (this.matches(event.code, GAME_CONFIG.controls.toggleGear)) this.pending.toggleGear = true;
-      if (this.matches(event.code, GAME_CONFIG.controls.toggleFlaps)) this.pending.toggleFlaps = true;
-      if (this.matches(event.code, GAME_CONFIG.controls.toggleAirbrake)) {
-        this.pending.toggleAirbrake = true;
-      }
-      if (this.matches(event.code, GAME_CONFIG.controls.toggleAoaLimiter)) {
-        this.pending.toggleAoaLimiter = true;
-      }
-      if (this.matches(event.code, GAME_CONFIG.controls.toggleDebug)) this.pending.toggleDebug = true;
+      const c = GAME_CONFIG.controls;
+      if (this.matches(event.code, c.reset)) this.pending.reset = true;
+      if (this.matches(event.code, c.toggleGear)) this.pending.toggleGear = true;
+      if (this.matches(event.code, c.cycleFlaps)) this.pending.cycleFlaps = true;
+      if (this.matches(event.code, c.toggleAirbrake)) this.pending.toggleAirbrake = true;
+      if (this.matches(event.code, c.toggleParkingBrake)) this.pending.toggleParkingBrake = true;
+      if (this.matches(event.code, c.toggleFbwLimiter)) this.pending.toggleFbwLimiter = true;
+      if (this.matches(event.code, c.toggleCamera)) this.pending.toggleCamera = true;
+      if (this.matches(event.code, c.toggleDebug)) this.pending.toggleDebug = true;
+
+      // Numpad camera presets (physical codes work with Num Lock ON or OFF)
+      if (this.matches(event.code, c.camPresetLeft)) this.pendingPreset = 'left';
+      if (this.matches(event.code, c.camPresetRight)) this.pendingPreset = 'right';
+      if (this.matches(event.code, c.camPresetFront)) this.pendingPreset = 'front';
+      if (this.matches(event.code, c.camPresetTop)) this.pendingPreset = 'top';
+      if (this.matches(event.code, c.camReset)) this.pendingPreset = 'reset';
     }
 
     this.pressed.add(event.code);
@@ -49,29 +67,71 @@ export class InputManager {
 
   private readonly onBlur = (): void => {
     this.pressed.clear();
+    this.isDragging = false;
   };
 
-  constructor() {
+  private readonly onMouseDown = (event: MouseEvent): void => {
+    if (event.button === 0) {
+      this.isDragging = true;
+      this.lastMouseX = event.clientX;
+      this.lastMouseY = event.clientY;
+    }
+  };
+
+  private readonly onMouseMove = (event: MouseEvent): void => {
+    if (!this.isDragging) return;
+    this.dragAccumX += event.clientX - this.lastMouseX;
+    this.dragAccumY += event.clientY - this.lastMouseY;
+    this.lastMouseX = event.clientX;
+    this.lastMouseY = event.clientY;
+  };
+
+  private readonly onMouseUp = (): void => {
+    this.isDragging = false;
+  };
+
+  constructor(canvas?: HTMLCanvasElement) {
+    const c = GAME_CONFIG.controls;
     this.gameCodes = new Set<string>([
-      ...GAME_CONFIG.controls.pitchDown,
-      ...GAME_CONFIG.controls.pitchUp,
-      ...GAME_CONFIG.controls.rollLeft,
-      ...GAME_CONFIG.controls.rollRight,
-      ...GAME_CONFIG.controls.yawLeft,
-      ...GAME_CONFIG.controls.yawRight,
-      ...GAME_CONFIG.controls.throttleUp,
-      ...GAME_CONFIG.controls.throttleDown,
-      ...GAME_CONFIG.controls.toggleGear,
-      ...GAME_CONFIG.controls.toggleFlaps,
-      ...GAME_CONFIG.controls.toggleAirbrake,
-      ...GAME_CONFIG.controls.toggleAoaLimiter,
-      ...GAME_CONFIG.controls.toggleDebug,
-      ...GAME_CONFIG.controls.reset,
+      ...c.pitchDown,
+      ...c.pitchUp,
+      ...c.rollLeft,
+      ...c.rollRight,
+      ...c.yawLeft,
+      ...c.yawRight,
+      ...c.throttleUp,
+      ...c.throttleDown,
+      ...c.wheelBrake,
+      ...c.toggleParkingBrake,
+      ...c.toggleGear,
+      ...c.cycleFlaps,
+      ...c.toggleAirbrake,
+      ...c.toggleFbwLimiter,
+      ...c.toggleCamera,
+      ...c.toggleDebug,
+      ...c.reset,
+      ...c.camOrbitLeft,
+      ...c.camOrbitRight,
+      ...c.camOrbitUp,
+      ...c.camOrbitDown,
+      ...c.camZoomIn,
+      ...c.camZoomOut,
+      ...c.camPresetLeft,
+      ...c.camPresetRight,
+      ...c.camPresetFront,
+      ...c.camPresetTop,
+      ...c.camReset,
     ]);
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+
+    if (canvas) {
+      canvas.addEventListener('mousedown', this.onMouseDown);
+      window.addEventListener('mousemove', this.onMouseMove);
+      window.addEventListener('mouseup', this.onMouseUp);
+    }
   }
 
   private matches(code: string, bindings: readonly string[]): boolean {
@@ -86,20 +146,49 @@ export class InputManager {
   }
 
   readControls(): FlightControls {
-    const pitchUp = this.isAnyPressed(GAME_CONFIG.controls.pitchUp) ? 1 : 0;
-    const pitchDown = this.isAnyPressed(GAME_CONFIG.controls.pitchDown) ? 1 : 0;
-    const rollRight = this.isAnyPressed(GAME_CONFIG.controls.rollRight) ? 1 : 0;
-    const rollLeft = this.isAnyPressed(GAME_CONFIG.controls.rollLeft) ? 1 : 0;
-    const yawRight = this.isAnyPressed(GAME_CONFIG.controls.yawRight) ? 1 : 0;
-    const yawLeft = this.isAnyPressed(GAME_CONFIG.controls.yawLeft) ? 1 : 0;
-    const throttleUp = this.isAnyPressed(GAME_CONFIG.controls.throttleUp) ? 1 : 0;
-    const throttleDown = this.isAnyPressed(GAME_CONFIG.controls.throttleDown) ? 1 : 0;
+    const c = GAME_CONFIG.controls;
+    const pitchUp = this.isAnyPressed(c.pitchUp) ? 1 : 0;
+    const pitchDown = this.isAnyPressed(c.pitchDown) ? 1 : 0;
+    const rollRight = this.isAnyPressed(c.rollRight) ? 1 : 0;
+    const rollLeft = this.isAnyPressed(c.rollLeft) ? 1 : 0;
+    const yawRight = this.isAnyPressed(c.yawRight) ? 1 : 0;
+    const yawLeft = this.isAnyPressed(c.yawLeft) ? 1 : 0;
+    const throttleUp = this.isAnyPressed(c.throttleUp) ? 1 : 0;
+    const throttleDown = this.isAnyPressed(c.throttleDown) ? 1 : 0;
 
     return {
       pitch: pitchUp - pitchDown,
       roll: rollRight - rollLeft,
       yaw: yawRight - yawLeft,
       throttleDelta: throttleUp - throttleDown,
+      wheelBrake: this.isAnyPressed(c.wheelBrake),
+    };
+  }
+
+  readCameraOrbit(): CameraOrbitInput {
+    const c = GAME_CONFIG.controls;
+    const left = this.isAnyPressed(c.camOrbitLeft) ? 1 : 0;
+    const right = this.isAnyPressed(c.camOrbitRight) ? 1 : 0;
+    const up = this.isAnyPressed(c.camOrbitUp) ? 1 : 0;
+    const down = this.isAnyPressed(c.camOrbitDown) ? 1 : 0;
+    const zoomIn = this.isAnyPressed(c.camZoomIn) ? 1 : 0;
+    const zoomOut = this.isAnyPressed(c.camZoomOut) ? 1 : 0;
+
+    const dragX = this.dragAccumX;
+    const dragY = this.dragAccumY;
+    this.dragAccumX = 0;
+    this.dragAccumY = 0;
+
+    const preset = this.pendingPreset;
+    this.pendingPreset = null;
+
+    return {
+      orbitYawDelta: left - right,
+      orbitPitchDelta: up - down,
+      zoomDelta: zoomIn - zoomOut,
+      mouseDragX: dragX,
+      mouseDragY: dragY,
+      preset,
     };
   }
 
@@ -107,9 +196,11 @@ export class InputManager {
     const snapshot = { ...this.pending };
     this.pending.reset = false;
     this.pending.toggleGear = false;
-    this.pending.toggleFlaps = false;
+    this.pending.cycleFlaps = false;
     this.pending.toggleAirbrake = false;
-    this.pending.toggleAoaLimiter = false;
+    this.pending.toggleParkingBrake = false;
+    this.pending.toggleFbwLimiter = false;
+    this.pending.toggleCamera = false;
     this.pending.toggleDebug = false;
     return snapshot;
   }
@@ -118,6 +209,8 @@ export class InputManager {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
     this.pressed.clear();
   }
 }

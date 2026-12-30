@@ -1,5 +1,10 @@
 import type { Quat, Vec3 } from './math';
 
+/** 0 = up, 1 = takeoff, 2 = landing */
+export type FlapMode = 0 | 1 | 2;
+
+export type CameraMode = 'chase' | 'cockpit';
+
 export interface FlightControls {
   /** -1 = nose down (W), +1 = nose up (S) */
   pitch: number;
@@ -9,6 +14,14 @@ export interface FlightControls {
   yaw: number;
   /** -1 = decrease (Ctrl), 0 = hold, +1 = increase (Shift) */
   throttleDelta: number;
+  /** Hold wheel brake (B) */
+  wheelBrake?: boolean;
+}
+
+export interface WheelContactTelemetry {
+  inContact: boolean;
+  compression: number; // 0..1
+  normalForceN: number;
 }
 
 export interface JetState {
@@ -27,11 +40,25 @@ export interface JetState {
   gearDeployed: boolean;
   /** Landing gear visual/drag extension 0 (retracted) .. 1 (deployed) */
   gearTransition: number;
-  /** Flaps commanded state */
+  /** Flaps detent: 0=up, 1=takeoff, 2=landing */
+  flapsMode: FlapMode;
+  /** Actual animated flap extension 0..1 (drives lift & drag) */
+  flapsTransition: number;
+  /** Back-compat boolean: true whenever flapsTransition > 0.1 or flapsMode > 0 */
   flapsDeployed: boolean;
   /** Airbrake commanded state */
   airbrakeDeployed: boolean;
-  /** AoA limiter enabled state */
+  /** Actual animated airbrake extension 0..1 (drives drag) */
+  airbrakeTransition: number;
+  /** Smoothed animated control surface deflections (-1..1) */
+  aileronDeflection: number;
+  elevatorDeflection: number;
+  rudderDeflection: number;
+  /** Wheel brakes held (B) */
+  wheelBrakeActive: boolean;
+  /** Parking brake toggled (P) */
+  parkingBrakeActive: boolean;
+  /** Fly-by-wire limiter (+9g / -3g + AoA protection) */
   aoaLimiterEnabled: boolean;
   /** Stateful stall flag with hysteresis */
   isStalling: boolean;
@@ -39,8 +66,17 @@ export interface JetState {
   stallWingSign: number;
   /** Running phase (rad) for aerodynamic buffet */
   buffetPhase: number;
-  /** Ground contact flag */
+  /** Structural health 0..100 */
+  health: number;
+  /** True when crashed / hard-landing destroyed */
+  crashed: boolean;
+  /** Reason for last damage/crash if any */
+  lastDamageEvent: string;
+  /** Wheel contact status */
   onGround: boolean;
+  noseWheelContact: boolean;
+  leftWheelContact: boolean;
+  rightWheelContact: boolean;
 }
 
 export interface FlightTelemetry {
@@ -72,9 +108,22 @@ export interface FlightTelemetry {
   thrustN: number; // N (total)
   gearDeployed: boolean;
   gearTransition: number;
+  flapsMode: FlapMode;
+  flapsTransition: number;
   flapsDeployed: boolean;
   airbrakeDeployed: boolean;
+  airbrakeTransition: number;
+  aileronDeflection: number;
+  elevatorDeflection: number;
+  rudderDeflection: number;
+  wheelBrakeActive: boolean;
+  parkingBrakeActive: boolean;
+  antiSkidActive: boolean;
   aoaLimiterEnabled: boolean;
+  onGround: boolean;
+  health: number;
+  crashed: boolean;
+  lastDamageEvent: string;
 }
 
 export interface FlightPhysicsResult {

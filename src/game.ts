@@ -49,7 +49,7 @@ export class FlightGame {
 
     this.scene = new THREE.Scene();
     this.chaseCamera = new ChaseCamera(window.innerWidth / Math.max(1, window.innerHeight));
-    this.input = new InputManager();
+    this.input = new InputManager(canvas);
     this.environment = createEnvironment(this.scene);
 
     this.jetVisual = createPlaceholderJet();
@@ -98,20 +98,30 @@ export class FlightGame {
       this.jetState = { ...this.jetState, gearDeployed: next };
       this.hud.showToast(next ? 'GEAR DOWN' : 'GEAR UP');
     }
-    if (actions.toggleFlaps) {
-      const next = !this.jetState.flapsDeployed;
-      this.jetState = { ...this.jetState, flapsDeployed: next };
-      this.hud.showToast(next ? 'FLAPS DOWN' : 'FLAPS UP');
+    if (actions.cycleFlaps) {
+      const nextMode = ((this.jetState.flapsMode + 1) % 3) as 0 | 1 | 2;
+      this.jetState = { ...this.jetState, flapsMode: nextMode, flapsDeployed: nextMode > 0 };
+      const names = ['FLAPS UP', 'FLAPS TAKEOFF', 'FLAPS LANDING'];
+      this.hud.showToast(names[nextMode] ?? 'FLAPS UP');
     }
     if (actions.toggleAirbrake) {
       const next = !this.jetState.airbrakeDeployed;
       this.jetState = { ...this.jetState, airbrakeDeployed: next };
       this.hud.showToast(next ? 'AIRBRAKE ON' : 'AIRBRAKE OFF');
     }
-    if (actions.toggleAoaLimiter) {
+    if (actions.toggleParkingBrake) {
+      const next = !this.jetState.parkingBrakeActive;
+      this.jetState = { ...this.jetState, parkingBrakeActive: next };
+      this.hud.showToast(next ? 'PARKING BRAKE ON' : 'PARKING BRAKE OFF');
+    }
+    if (actions.toggleFbwLimiter) {
       const next = !this.jetState.aoaLimiterEnabled;
       this.jetState = { ...this.jetState, aoaLimiterEnabled: next };
-      this.hud.showToast(next ? 'AOA LIMITER ON' : 'AOA LIMITER OFF');
+      this.hud.showToast(next ? 'FBW LIMITER ON (+9/-3G)' : 'FBW LIMITER OFF');
+    }
+    if (actions.toggleCamera) {
+      const mode = this.chaseCamera.toggleMode();
+      this.hud.showToast(mode === 'cockpit' ? 'COCKPIT VIEW' : 'CHASE VIEW');
     }
     if (actions.toggleDebug) {
       this.hud.toggleDebug();
@@ -152,13 +162,27 @@ export class FlightGame {
       this.jetState.orientation.w,
     );
     this.jetVisual.update(
-      this.jetState.spool,
-      this.jetState.afterburner,
-      this.jetState.gearTransition,
+      {
+        spool: this.jetState.spool,
+        afterburner: this.jetState.afterburner,
+        gearTransition: this.jetState.gearTransition,
+        flapsTransition: this.jetState.flapsTransition,
+        airbrakeTransition: this.jetState.airbrakeTransition,
+        aileronDeflection: this.jetState.aileronDeflection,
+        elevatorDeflection: this.jetState.elevatorDeflection,
+        rudderDeflection: this.jetState.rudderDeflection,
+        cockpitMode: this.chaseCamera.mode === 'cockpit',
+      },
       this.elapsedSec,
     );
     this.environment.update(this.jetVisual.group.position);
-    this.chaseCamera.update(this.jetState, this.telemetry, dt, this.elapsedSec);
+    this.chaseCamera.update(
+      this.jetState,
+      this.telemetry,
+      this.input.readCameraOrbit(),
+      dt,
+      this.elapsedSec,
+    );
     this.hud.update(this.telemetry, dt);
   }
 

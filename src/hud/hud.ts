@@ -91,9 +91,12 @@ export class FlightHud {
   private readonly dbgClCdEl: HTMLElement;
   private readonly dbgSpoolEl: HTMLElement;
   private readonly dbgThrustEl: HTMLElement;
+  private readonly dbgHealthEl: HTMLElement;
   private readonly pillGearEl: HTMLElement;
   private readonly pillFlapsEl: HTMLElement;
   private readonly pillBrkEl: HTMLElement;
+  private readonly pillParkEl: HTMLElement;
+  private readonly pillAirbrakeEl: HTMLElement;
   private readonly pillLimEl: HTMLElement;
   private readonly pillAbEl: HTMLElement;
 
@@ -106,7 +109,7 @@ export class FlightHud {
     this.root.innerHTML = `
       <div class="hud-badge">
         <strong>${GAME_CONFIG.projectName}</strong>
-        <span>M1 · FLIGHT PHYSICS</span>
+        <span>M1 · PART A</span>
       </div>
 
       <div class="hud-heading" aria-label="Heading indicator">
@@ -127,11 +130,14 @@ export class FlightHud {
         <div class="hud-debug-row"><span>Cl / Cd</span><strong data-el="dbgClCd">0.24 / 0.06</strong></div>
         <div class="hud-debug-row"><span>Spool</span><strong data-el="dbgSpool">68%</strong></div>
         <div class="hud-debug-row"><span>Thrust</span><strong data-el="dbgThrust">40 kN</strong></div>
+        <div class="hud-debug-row"><span>Airframe</span><strong data-el="dbgHealth">100%</strong></div>
         <div class="hud-systems">
           <span class="hud-sys-pill" data-el="pillGear">GEAR</span>
           <span class="hud-sys-pill" data-el="pillFlaps">FLAP</span>
+          <span class="hud-sys-pill" data-el="pillAirbrake">SPDB</span>
           <span class="hud-sys-pill" data-el="pillBrk">BRK</span>
-          <span class="hud-sys-pill" data-el="pillLim">LIM</span>
+          <span class="hud-sys-pill" data-el="pillPark">PARK</span>
+          <span class="hud-sys-pill" data-el="pillLim">FBW</span>
           <span class="hud-sys-pill" data-el="pillAb">AB</span>
         </div>
       </div>
@@ -200,11 +206,14 @@ export class FlightHud {
         <span><kbd>A</kbd><kbd>D</kbd>Roll</span>
         <span><kbd>Q</kbd><kbd>E</kbd>Yaw</span>
         <span><kbd>Shift</kbd><kbd>Ctrl</kbd>Thr</span>
+        <span><kbd>B</kbd>Brake</span>
+        <span><kbd>P</kbd>Park</span>
         <span><kbd>G</kbd>Gear</span>
         <span><kbd>F</kbd>Flaps</span>
-        <span><kbd>B</kbd>Brake</span>
-        <span><kbd>L</kbd>AoA Lim</span>
-        <span><kbd>F3</kbd>Debug</span>
+        <span><kbd>X</kbd>Airbrk</span>
+        <span><kbd>L</kbd>FBW</span>
+        <span><kbd>C</kbd>Cam</span>
+        <span><kbd>Num</kbd>/Drag</span>
         <span><kbd>R</kbd>Reset</span>
       </div>
     `;
@@ -244,9 +253,12 @@ export class FlightHud {
     this.dbgClCdEl = query('dbgClCd');
     this.dbgSpoolEl = query('dbgSpool');
     this.dbgThrustEl = query('dbgThrust');
+    this.dbgHealthEl = query('dbgHealth');
     this.pillGearEl = query('pillGear');
     this.pillFlapsEl = query('pillFlaps');
+    this.pillAirbrakeEl = query('pillAirbrake');
     this.pillBrkEl = query('pillBrk');
+    this.pillParkEl = query('pillPark');
     this.pillLimEl = query('pillLim');
     this.pillAbEl = query('pillAb');
   }
@@ -296,7 +308,10 @@ export class FlightHud {
     this.gLoadEl.textContent = telemetry.gLoad.toFixed(1);
     this.machEl.textContent = telemetry.mach.toFixed(2);
 
-    if (telemetry.isStalling) {
+    if (telemetry.crashed) {
+      this.stallBannerEl.textContent = `CRASHED — PRESS R`;
+      this.stallBannerEl.className = 'hud-stall-banner critical';
+    } else if (telemetry.isStalling) {
       this.stallBannerEl.textContent = 'STALL';
       this.stallBannerEl.className = 'hud-stall-banner critical';
     } else if (telemetry.stallWarning) {
@@ -316,7 +331,10 @@ export class FlightHud {
       this.dbgCritAoaEl.textContent = `${telemetry.criticalAoaDeg.toFixed(1)}°`;
       this.dbgWarnAoaEl.textContent = `${telemetry.stallWarningAoaDeg.toFixed(1)}°`;
 
-      if (telemetry.isStalling) {
+      if (telemetry.crashed) {
+        this.dbgStallEl.textContent = 'CRASHED';
+        this.dbgStallEl.className = 'crit';
+      } else if (telemetry.isStalling) {
         this.dbgStallEl.textContent = 'STALL';
         this.dbgStallEl.className = 'crit';
       } else if (telemetry.stallWarning) {
@@ -331,10 +349,17 @@ export class FlightHud {
       this.dbgClCdEl.textContent = `${telemetry.cl.toFixed(2)} / ${telemetry.cd.toFixed(3)}`;
       this.dbgSpoolEl.textContent = `${Math.round(telemetry.spool * 100)}%`;
       this.dbgThrustEl.textContent = `${(telemetry.thrustN / 1000).toFixed(1)} kN`;
+      this.dbgHealthEl.textContent = `${Math.round(telemetry.health)}%`;
+      this.dbgHealthEl.className = telemetry.health <= 30 ? 'crit' : telemetry.health < 80 ? 'warn' : '';
 
+      const flapLabels = ['UP', 'TO', 'LDG'];
+      this.pillFlapsEl.textContent = `FLAP ${flapLabels[telemetry.flapsMode] ?? 'UP'}`;
       this.pillGearEl.classList.toggle('active', telemetry.gearDeployed || telemetry.gearTransition > 0.05);
-      this.pillFlapsEl.classList.toggle('active', telemetry.flapsDeployed);
-      this.pillBrkEl.classList.toggle('active', telemetry.airbrakeDeployed);
+      this.pillFlapsEl.classList.toggle('active', telemetry.flapsMode > 0 || telemetry.flapsTransition > 0.05);
+      this.pillAirbrakeEl.classList.toggle('active', telemetry.airbrakeDeployed || telemetry.airbrakeTransition > 0.05);
+      this.pillBrkEl.classList.toggle('active', telemetry.wheelBrakeActive);
+      this.pillBrkEl.textContent = telemetry.antiSkidActive ? 'ABS' : 'BRK';
+      this.pillParkEl.classList.toggle('ab', telemetry.parkingBrakeActive);
       this.pillLimEl.classList.toggle('active', telemetry.aoaLimiterEnabled);
       this.pillAbEl.classList.toggle('ab', telemetry.afterburner > 0.05);
     }

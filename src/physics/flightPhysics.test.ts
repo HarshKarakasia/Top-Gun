@@ -3,6 +3,7 @@ import { GAME_CONFIG } from '../config';
 import {
   quatFromHeadingPitchRoll,
   quatLengthCheck,
+  quatRotateVec3,
   vec3Length,
 } from './math.test-helpers';
 import {
@@ -13,6 +14,7 @@ import {
   computeLiftCoefficient,
   computeTelemetry,
   computeWaveDrag,
+  createGroundJetState,
   createInitialJetState,
   getAirDensity,
   getBaseCriticalAoaDeg,
@@ -252,5 +254,95 @@ describe('flightPhysics (complete stall, engine, drag & moments)', () => {
     const snapshot = structuredClone(state);
     stepFlightPhysics(state, { pitch: 1, roll: -1, yaw: 1, throttleDelta: 1 }, GAME_CONFIG.physics.fixedDt);
     expect(state).toEqual(snapshot);
+  });
+
+  it('settles and rests level on all three wheels with spring-damper suspension', () => {
+    // Drop gently from slightly above resting wheel height
+    let state: JetState = {
+      ...createGroundJetState(0),
+      position: { x: 0, y: 2.35, z: 0 },
+      velocity: { x: 0, y: -1.0, z: 0 },
+      onGround: false,
+      noseWheelContact: false,
+      leftWheelContact: false,
+      rightWheelContact: false,
+    };
+
+    state = runSteps(state, NEUTRAL_CONTROLS, 3.0);
+    const tel = computeTelemetry(state);
+
+    expect(state.onGround).toBe(true);
+    expect(state.noseWheelContact).toBe(true);
+    expect(state.leftWheelContact).toBe(true);
+    expect(state.rightWheelContact).toBe(true);
+    expect(Math.abs(tel.pitchDeg)).toBeLessThan(1.5);
+    expect(Math.abs(tel.rollDeg)).toBeLessThan(1.5);
+    expect(Math.abs(tel.verticalSpeed)).toBeLessThan(0.25);
+    expect(state.crashed).toBe(false);
+  });
+
+  it('stops a rolling jet using wheel brakes (B) and parking brake (P)', () => {
+    const rolling: JetState = {
+      ...createGroundJetState(0),
+      velocity: { x: 0, y: 0, z: -28 }, // ~54 kt ground roll
+      throttle: 0,
+      spool: 0,
+    };
+
+    // Hold wheel brake (B)
+    const afterWheelBrake = runSteps(rolling, { ...NEUTRAL_CONTROLS, wheelBrake: true }, 8.0);
+    expect(vec3Length(afterWheelBrake.velocity)).toBeLessThan(0.5);
+
+    // Parking brake (P)
+    const parkedRolling: JetState = { ...rolling, parkingBrakeActive: true };
+    const afterParkBrake = runSteps(parkedRolling, NEUTRAL_CONTROLS, 8.0);
+    expect(vec3Length(afterParkBrake.velocity)).toBeLessThan(0.5);
+  });
+
+  it('completes a full 360-degree loop from a sensible entry speed without gimbal lock', () => {
+    let state: JetState = {
+      ...createInitialJetState(),
+      position: { x: 0, y: 1200, z: 0 },
+      velocity: { x: 0, y: 0, z: -260 }, // ~505 kt entry speed
+      throttle: 1.0,
+      spool: 1.0,
+      afterburner: 1.0,
+      aoaLimiterEnabled: true, // +9g/-3g FBW keeps AoA near optimum through the loop
+    };
+
+    const dt = GAME_CONFIG.physics.fixedDt;
+    let totalPitchRad = 0;
+    let sawInverted = false;
+    let maxAlt = state.position.y;
+
+    for (let i = 0; i < Math.round(18.0 / dt); i++) {
+      state = stepFlightPhysics(state, { ...NEUTRAL_CONTROLS, pitch: 0.85 }, dt).state;
+      const up = quatRotateVec3(state.orientation, { x: 0, y: 1, z: 0 });
+      if (up.y < -0.5) sawInverted = true;
+      if (state.position.y > maxAlt) maxAlt = state.position.y;
+
+      totalPitchRad += state.angularVelocity.x * dt;
+      if (totalPitchRad >= Math.PI * 2) break;
+    }
+
+    expect(sawInverted).toBe(true);
+    expect(maxAlt).toBeGreaterThan(1500);
+    expect(totalPitchRad).toBeGreaterThanOrEqual(Math.PI * 2);
+  });
+
+  it('damages or crashes the jet on an excessively hard landing', () => {
+    const hardDrop: JetState = {
+      ...createGroundJetState(0),
+      position: { x: 0, y: 2.35, z: 0 },
+      velocity: { x: 0, y: -14.0, z: -40 },
+      onGround: false,
+      noseWheelContact: false,
+      leftWheelContact: false,
+      rightWheelContact: false,
+    };
+
+    const after = runSteps(hardDrop, NEUTRAL_CONTROLS, 0.3);
+    expect(after.crashed).toBe(true);
+    expect(after.health).toBe(0);
   });
 });
