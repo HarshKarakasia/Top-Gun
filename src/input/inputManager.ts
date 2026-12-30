@@ -1,19 +1,43 @@
 import { GAME_CONFIG } from '../config';
 import type { FlightControls } from '../physics/types';
 
+export interface InputActions {
+  reset: boolean;
+  toggleGear: boolean;
+  toggleFlaps: boolean;
+  toggleAirbrake: boolean;
+  toggleAoaLimiter: boolean;
+  toggleDebug: boolean;
+}
+
 export class InputManager {
   private readonly pressed = new Set<string>();
-  private resetPending = false;
   private readonly gameCodes: Set<string>;
+  private readonly pending: InputActions = {
+    reset: false,
+    toggleGear: false,
+    toggleFlaps: false,
+    toggleAirbrake: false,
+    toggleAoaLimiter: false,
+    toggleDebug: false,
+  };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.gameCodes.has(event.code)) {
       event.preventDefault();
     }
 
-    const isReset = (GAME_CONFIG.controls.reset as readonly string[]).includes(event.code);
-    if (isReset && !event.repeat) {
-      this.resetPending = true;
+    if (!event.repeat) {
+      if (this.matches(event.code, GAME_CONFIG.controls.reset)) this.pending.reset = true;
+      if (this.matches(event.code, GAME_CONFIG.controls.toggleGear)) this.pending.toggleGear = true;
+      if (this.matches(event.code, GAME_CONFIG.controls.toggleFlaps)) this.pending.toggleFlaps = true;
+      if (this.matches(event.code, GAME_CONFIG.controls.toggleAirbrake)) {
+        this.pending.toggleAirbrake = true;
+      }
+      if (this.matches(event.code, GAME_CONFIG.controls.toggleAoaLimiter)) {
+        this.pending.toggleAoaLimiter = true;
+      }
+      if (this.matches(event.code, GAME_CONFIG.controls.toggleDebug)) this.pending.toggleDebug = true;
     }
 
     this.pressed.add(event.code);
@@ -37,12 +61,21 @@ export class InputManager {
       ...GAME_CONFIG.controls.yawRight,
       ...GAME_CONFIG.controls.throttleUp,
       ...GAME_CONFIG.controls.throttleDown,
+      ...GAME_CONFIG.controls.toggleGear,
+      ...GAME_CONFIG.controls.toggleFlaps,
+      ...GAME_CONFIG.controls.toggleAirbrake,
+      ...GAME_CONFIG.controls.toggleAoaLimiter,
+      ...GAME_CONFIG.controls.toggleDebug,
       ...GAME_CONFIG.controls.reset,
     ]);
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+  }
+
+  private matches(code: string, bindings: readonly string[]): boolean {
+    return bindings.includes(code);
   }
 
   private isAnyPressed(codes: readonly string[]): boolean {
@@ -70,10 +103,15 @@ export class InputManager {
     };
   }
 
-  consumeReset(): boolean {
-    if (!this.resetPending) return false;
-    this.resetPending = false;
-    return true;
+  consumeActions(): InputActions {
+    const snapshot = { ...this.pending };
+    this.pending.reset = false;
+    this.pending.toggleGear = false;
+    this.pending.toggleFlaps = false;
+    this.pending.toggleAirbrake = false;
+    this.pending.toggleAoaLimiter = false;
+    this.pending.toggleDebug = false;
+    return snapshot;
   }
 
   dispose(): void {

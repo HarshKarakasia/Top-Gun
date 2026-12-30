@@ -10,7 +10,6 @@ function padHeading(deg: number): string {
 function buildHeadingTicks(): string {
   const pxPerDeg = GAME_CONFIG.hud.headingPixelsPerDegree;
   const parts: string[] = [];
-  // Render -360..+720 so wrapping near 0°/360° never shows a gap
   for (let deg = -180; deg <= 540; deg += 5) {
     const isMajor = deg % 10 === 0;
     const norm = ((deg % 360) + 360) % 360;
@@ -78,9 +77,27 @@ export class FlightHud {
   private readonly bankPointerEl: HTMLElement;
   private readonly aoaEl: HTMLElement;
   private readonly gLoadEl: HTMLElement;
-  private readonly pitchDegEl: HTMLElement;
+  private readonly machEl: HTMLElement;
   private readonly stallBannerEl: HTMLElement;
   private readonly toastEl: HTMLElement;
+
+  // Debug overlay elements
+  private readonly debugEl: HTMLElement;
+  private readonly dbgAoaEl: HTMLElement;
+  private readonly dbgCritAoaEl: HTMLElement;
+  private readonly dbgWarnAoaEl: HTMLElement;
+  private readonly dbgStallEl: HTMLElement;
+  private readonly dbgMachEl: HTMLElement;
+  private readonly dbgClCdEl: HTMLElement;
+  private readonly dbgSpoolEl: HTMLElement;
+  private readonly dbgThrustEl: HTMLElement;
+  private readonly pillGearEl: HTMLElement;
+  private readonly pillFlapsEl: HTMLElement;
+  private readonly pillBrkEl: HTMLElement;
+  private readonly pillLimEl: HTMLElement;
+  private readonly pillAbEl: HTMLElement;
+
+  private debugVisible = true;
   private toastTimer = 0;
 
   constructor(container: HTMLElement) {
@@ -88,8 +105,8 @@ export class FlightHud {
     this.root.className = 'hud-layer';
     this.root.innerHTML = `
       <div class="hud-badge">
-        <strong>VALKYRIE</strong>
-        <span>M1 · FLIGHT TEST</span>
+        <strong>${GAME_CONFIG.projectName}</strong>
+        <span>M1 · FLIGHT PHYSICS</span>
       </div>
 
       <div class="hud-heading" aria-label="Heading indicator">
@@ -97,6 +114,25 @@ export class FlightHud {
         <div class="hud-heading-window">
           <div class="hud-heading-strip" data-el="headingStrip">${buildHeadingTicks()}</div>
           <div class="hud-heading-caret"></div>
+        </div>
+      </div>
+
+      <div class="hud-debug" data-el="debug">
+        <div class="hud-debug-title">FLIGHT DEBUG · F3</div>
+        <div class="hud-debug-row"><span>AoA</span><strong data-el="dbgAoa">0.0°</strong></div>
+        <div class="hud-debug-row"><span>Crit AoA</span><strong data-el="dbgCritAoa">17.5°</strong></div>
+        <div class="hud-debug-row"><span>Warn AoA</span><strong data-el="dbgWarnAoa">14.5°</strong></div>
+        <div class="hud-debug-row"><span>Stall</span><strong data-el="dbgStall">CLEAR</strong></div>
+        <div class="hud-debug-row"><span>Mach</span><strong data-el="dbgMach">0.48</strong></div>
+        <div class="hud-debug-row"><span>Cl / Cd</span><strong data-el="dbgClCd">0.24 / 0.06</strong></div>
+        <div class="hud-debug-row"><span>Spool</span><strong data-el="dbgSpool">68%</strong></div>
+        <div class="hud-debug-row"><span>Thrust</span><strong data-el="dbgThrust">40 kN</strong></div>
+        <div class="hud-systems">
+          <span class="hud-sys-pill" data-el="pillGear">GEAR</span>
+          <span class="hud-sys-pill" data-el="pillFlaps">FLAP</span>
+          <span class="hud-sys-pill" data-el="pillBrk">BRK</span>
+          <span class="hud-sys-pill" data-el="pillLim">LIM</span>
+          <span class="hud-sys-pill" data-el="pillAb">AB</span>
         </div>
       </div>
 
@@ -127,13 +163,13 @@ export class FlightHud {
       <div class="hud-side-panel left">
         <div class="hud-readout-box">
           <div class="hud-readout-label">AIRSPEED</div>
-          <div class="hud-readout-value" data-el="speedKt">311</div>
-          <div class="hud-readout-sub"><span data-el="speedMs">160</span> m/s · KT</div>
+          <div class="hud-readout-value" data-el="speedKt">321</div>
+          <div class="hud-readout-sub"><span data-el="speedMs">165</span> m/s · KT</div>
         </div>
         <div class="hud-throttle-group" aria-label="Throttle">
           <div class="hud-throttle-meta">
             <span>THR</span>
-            <strong data-el="throttlePct">52%</strong>
+            <strong data-el="throttlePct">56%</strong>
           </div>
           <div class="hud-throttle-bar">
             <div class="hud-throttle-fill" data-el="throttleFill"></div>
@@ -156,14 +192,19 @@ export class FlightHud {
       <div class="hud-aero-strip">
         <span>AOA <strong data-el="aoa">0.0°</strong></span>
         <span>G <strong data-el="gLoad">1.0</strong></span>
-        <span>PITCH <strong data-el="pitchDeg">0°</strong></span>
+        <span>M <strong data-el="mach">0.49</strong></span>
       </div>
 
       <div class="hud-controls">
         <span><kbd>W</kbd><kbd>S</kbd>Pitch</span>
         <span><kbd>A</kbd><kbd>D</kbd>Roll</span>
         <span><kbd>Q</kbd><kbd>E</kbd>Yaw</span>
-        <span><kbd>Shift</kbd><kbd>Ctrl</kbd>Throttle</span>
+        <span><kbd>Shift</kbd><kbd>Ctrl</kbd>Thr</span>
+        <span><kbd>G</kbd>Gear</span>
+        <span><kbd>F</kbd>Flaps</span>
+        <span><kbd>B</kbd>Brake</span>
+        <span><kbd>L</kbd>AoA Lim</span>
+        <span><kbd>F3</kbd>Debug</span>
         <span><kbd>R</kbd>Reset</span>
       </div>
     `;
@@ -190,9 +231,29 @@ export class FlightHud {
     this.bankPointerEl = query('bankPointer');
     this.aoaEl = query('aoa');
     this.gLoadEl = query('gLoad');
-    this.pitchDegEl = query('pitchDeg');
+    this.machEl = query('mach');
     this.stallBannerEl = query('stallBanner');
     this.toastEl = query('toast');
+
+    this.debugEl = query('debug');
+    this.dbgAoaEl = query('dbgAoa');
+    this.dbgCritAoaEl = query('dbgCritAoa');
+    this.dbgWarnAoaEl = query('dbgWarnAoa');
+    this.dbgStallEl = query('dbgStall');
+    this.dbgMachEl = query('dbgMach');
+    this.dbgClCdEl = query('dbgClCd');
+    this.dbgSpoolEl = query('dbgSpool');
+    this.dbgThrustEl = query('dbgThrust');
+    this.pillGearEl = query('pillGear');
+    this.pillFlapsEl = query('pillFlaps');
+    this.pillBrkEl = query('pillBrk');
+    this.pillLimEl = query('pillLim');
+    this.pillAbEl = query('pillAb');
+  }
+
+  toggleDebug(): void {
+    this.debugVisible = !this.debugVisible;
+    this.debugEl.classList.toggle('hidden', !this.debugVisible);
   }
 
   showToast(message: string): void {
@@ -220,28 +281,62 @@ export class FlightHud {
     this.headingStripEl.style.transform = `translateX(${-telemetry.headingDeg * headingPixelsPerDegree}px)`;
 
     const thrPct = Math.round(telemetry.throttle * 100);
-    this.throttlePctEl.textContent = `${thrPct}%`;
+    this.throttlePctEl.textContent = telemetry.afterburner > 0.05 ? `${thrPct}% AB` : `${thrPct}%`;
     this.throttleFillEl.style.height = `${thrPct}%`;
-    this.throttleFillEl.classList.toggle('high', telemetry.throttle > 0.85);
+    this.throttleFillEl.classList.toggle(
+      'high',
+      telemetry.throttle > GAME_CONFIG.physics.afterburnerThreshold,
+    );
 
-    // Artificial horizon: rotate by -rollDeg (right bank tilts horizon left)
-    // and shift pitch ladder vertically by pitchDeg.
     this.pitchWorldEl.style.transform = `rotate(${-telemetry.rollDeg}deg)`;
     this.pitchLadderEl.style.transform = `translateY(${telemetry.pitchDeg * pixelsPerPitchDegree}px)`;
     this.bankPointerEl.style.transform = `rotate(${Math.max(-60, Math.min(60, -telemetry.rollDeg))}deg)`;
 
     this.aoaEl.textContent = `${telemetry.aoaDeg.toFixed(1)}°`;
     this.gLoadEl.textContent = telemetry.gLoad.toFixed(1);
-    this.pitchDegEl.textContent = `${Math.round(telemetry.pitchDeg)}°`;
+    this.machEl.textContent = telemetry.mach.toFixed(2);
 
     if (telemetry.isStalling) {
-      this.stallBannerEl.textContent = 'STALL — NOSE DOWN';
+      this.stallBannerEl.textContent = 'STALL';
       this.stallBannerEl.className = 'hud-stall-banner critical';
     } else if (telemetry.stallWarning) {
       this.stallBannerEl.textContent = 'STALL WARNING';
       this.stallBannerEl.className = 'hud-stall-banner warning';
     } else {
       this.stallBannerEl.className = 'hud-stall-banner';
+    }
+
+    if (this.debugVisible) {
+      this.dbgAoaEl.textContent = `${telemetry.aoaDeg.toFixed(1)}°`;
+      this.dbgAoaEl.className = telemetry.isStalling
+        ? 'crit'
+        : telemetry.stallWarning
+          ? 'warn'
+          : '';
+      this.dbgCritAoaEl.textContent = `${telemetry.criticalAoaDeg.toFixed(1)}°`;
+      this.dbgWarnAoaEl.textContent = `${telemetry.stallWarningAoaDeg.toFixed(1)}°`;
+
+      if (telemetry.isStalling) {
+        this.dbgStallEl.textContent = 'STALL';
+        this.dbgStallEl.className = 'crit';
+      } else if (telemetry.stallWarning) {
+        this.dbgStallEl.textContent = 'WARNING';
+        this.dbgStallEl.className = 'warn';
+      } else {
+        this.dbgStallEl.textContent = 'CLEAR';
+        this.dbgStallEl.className = '';
+      }
+
+      this.dbgMachEl.textContent = telemetry.mach.toFixed(2);
+      this.dbgClCdEl.textContent = `${telemetry.cl.toFixed(2)} / ${telemetry.cd.toFixed(3)}`;
+      this.dbgSpoolEl.textContent = `${Math.round(telemetry.spool * 100)}%`;
+      this.dbgThrustEl.textContent = `${(telemetry.thrustN / 1000).toFixed(1)} kN`;
+
+      this.pillGearEl.classList.toggle('active', telemetry.gearDeployed || telemetry.gearTransition > 0.05);
+      this.pillFlapsEl.classList.toggle('active', telemetry.flapsDeployed);
+      this.pillBrkEl.classList.toggle('active', telemetry.airbrakeDeployed);
+      this.pillLimEl.classList.toggle('active', telemetry.aoaLimiterEnabled);
+      this.pillAbEl.classList.toggle('ab', telemetry.afterburner > 0.05);
     }
 
     if (this.toastTimer > 0) {

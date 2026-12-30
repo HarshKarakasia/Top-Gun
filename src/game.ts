@@ -89,8 +89,32 @@ export class FlightGame {
     const frameDt = Math.min(Math.max(rawDt, 0), GAME_CONFIG.physics.maxFrameDt);
     this.elapsedSec += frameDt;
 
-    if (this.input.consumeReset()) {
+    const actions = this.input.consumeActions();
+    if (actions.reset) {
       this.resetFlight();
+    }
+    if (actions.toggleGear) {
+      const next = !this.jetState.gearDeployed;
+      this.jetState = { ...this.jetState, gearDeployed: next };
+      this.hud.showToast(next ? 'GEAR DOWN' : 'GEAR UP');
+    }
+    if (actions.toggleFlaps) {
+      const next = !this.jetState.flapsDeployed;
+      this.jetState = { ...this.jetState, flapsDeployed: next };
+      this.hud.showToast(next ? 'FLAPS DOWN' : 'FLAPS UP');
+    }
+    if (actions.toggleAirbrake) {
+      const next = !this.jetState.airbrakeDeployed;
+      this.jetState = { ...this.jetState, airbrakeDeployed: next };
+      this.hud.showToast(next ? 'AIRBRAKE ON' : 'AIRBRAKE OFF');
+    }
+    if (actions.toggleAoaLimiter) {
+      const next = !this.jetState.aoaLimiterEnabled;
+      this.jetState = { ...this.jetState, aoaLimiterEnabled: next };
+      this.hud.showToast(next ? 'AOA LIMITER ON' : 'AOA LIMITER OFF');
+    }
+    if (actions.toggleDebug) {
+      this.hud.toggleDebug();
     }
 
     const controls = this.input.readControls();
@@ -127,7 +151,12 @@ export class FlightGame {
       this.jetState.orientation.z,
       this.jetState.orientation.w,
     );
-    this.jetVisual.update(this.jetState.throttle, this.elapsedSec);
+    this.jetVisual.update(
+      this.jetState.spool,
+      this.jetState.afterburner,
+      this.jetState.gearTransition,
+      this.elapsedSec,
+    );
     this.environment.update(this.jetVisual.group.position);
     this.chaseCamera.update(this.jetState, this.telemetry, dt, this.elapsedSec);
     this.hud.update(this.telemetry, dt);

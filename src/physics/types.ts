@@ -17,30 +17,64 @@ export interface JetState {
   orientation: Quat;
   /** Local-space angular velocity (rad/s): x=pitch(+up), y=yaw(+left), z=roll(+left) */
   angularVelocity: Vec3;
-  /** 0..1 */
+  /** Pilot throttle lever position 0..1 */
   throttle: number;
-  /** Ground contact flag (used more extensively from Milestone 2/3) */
+  /** Engine core spool state 0..1 (lags behind throttle) */
+  spool: number;
+  /** Separate afterburner stage intensity 0..1 */
+  afterburner: number;
+  /** Landing gear commanded state */
+  gearDeployed: boolean;
+  /** Landing gear visual/drag extension 0 (retracted) .. 1 (deployed) */
+  gearTransition: number;
+  /** Flaps commanded state */
+  flapsDeployed: boolean;
+  /** Airbrake commanded state */
+  airbrakeDeployed: boolean;
+  /** AoA limiter enabled state */
+  aoaLimiterEnabled: boolean;
+  /** Stateful stall flag with hysteresis */
+  isStalling: boolean;
+  /** Wing-drop side (-1 left, +1 right) chosen on stall entry */
+  stallWingSign: number;
+  /** Running phase (rad) for aerodynamic buffet */
+  buffetPhase: number;
+  /** Ground contact flag */
   onGround: boolean;
 }
 
 export interface FlightTelemetry {
   speed: number; // m/s
-  altitude: number; // m above sea level / ground plane
+  mach: number;
+  altitude: number; // m above ground plane
   verticalSpeed: number; // m/s
-  headingDeg: number; // 0..360 (0=N, 90=E, 180=S, 270=W)
-  pitchDeg: number; // -90..+90 (+ = nose up)
-  rollDeg: number; // -180..+180 (+ = right wing down)
-  aoaDeg: number; // angle of attack in degrees (+ = nose above velocity)
-  sideslipDeg: number; // beta in degrees
+  headingDeg: number; // 0..360
+  pitchDeg: number; // -90..+90
+  rollDeg: number; // -180..+180
+  aoaDeg: number; // degrees
+  criticalAoaDeg: number; // peak of Cl table adjusted for Mach & flaps
+  stallWarningAoaDeg: number; // criticalAoaDeg - warning margin
+  sideslipDeg: number; // degrees
   throttle: number; // 0..1
-  gLoad: number; // felt normal G load (1.0 in level flight)
+  spool: number; // 0..1
+  afterburner: number; // 0..1
+  gLoad: number;
   stallWarning: boolean;
   isStalling: boolean;
   stallSeverity: number; // 0..1
+  cl: number;
+  cd: number;
   dynamicPressure: number; // Pa
   liftN: number; // N
   dragN: number; // N
-  thrustN: number; // N
+  dryThrustN: number; // N
+  afterburnerThrustN: number; // N
+  thrustN: number; // N (total)
+  gearDeployed: boolean;
+  gearTransition: number;
+  flapsDeployed: boolean;
+  airbrakeDeployed: boolean;
+  aoaLimiterEnabled: boolean;
 }
 
 export interface FlightPhysicsResult {

@@ -17,7 +17,7 @@ game.start();
 // Expose clean debug/test hook for quick inspection during dev & playtest
 declare global {
   interface Window {
-    __VALKYRIE_GAME__?: FlightGame;
+    __TOP_GUN_GAME__?: FlightGame;
   }
 }
-window.__VALKYRIE_GAME__ = game;
+window.__TOP_GUN_GAME__ = game;

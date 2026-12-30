@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export interface JetVisual {
   group: THREE.Group;
-  update(throttle: number, timeSec: number): void;
+  update(spool: number, afterburner: number, gearTransition: number, timeSec: number): void;
   dispose(): void;
 }
 
@@ -248,21 +248,64 @@ export function createPlaceholderJet(): JetVisual {
     innerFlames.push(inner);
   }
 
+  // Retractable tricycle landing gear (nose + twin main struts/wheels)
+  const tireMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2226,
+      metalness: 0.1,
+      roughness: 0.88,
+    }),
+  );
+  const strutGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1.35, 8));
+  const noseWheelGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.2, 12));
+  noseWheelGeo.rotateZ(Math.PI / 2);
+  const mainWheelGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.26, 12));
+  mainWheelGeo.rotateZ(Math.PI / 2);
+
+  const gearPivots: THREE.Group[] = [];
+
+  const noseGear = new THREE.Group();
+  noseGear.position.set(0, -0.42, -3.15);
+  const noseStrut = new THREE.Mesh(strutGeo, darkMat);
+  noseStrut.position.set(0, -0.68, 0);
+  noseGear.add(noseStrut);
+  const noseWheel = new THREE.Mesh(noseWheelGeo, tireMat);
+  noseWheel.position.set(0, -1.32, 0);
+  noseGear.add(noseWheel);
+  group.add(noseGear);
+  gearPivots.push(noseGear);
+
+  for (const side of [-1, 1]) {
+    const mainGear = new THREE.Group();
+    mainGear.position.set(side * 1.45, -0.4, 1.35);
+    const strut = new THREE.Mesh(strutGeo, darkMat);
+    strut.position.set(0, -0.68, 0);
+    mainGear.add(strut);
+    const wheel = new THREE.Mesh(mainWheelGeo, tireMat);
+    wheel.position.set(0, -1.34, 0);
+    mainGear.add(wheel);
+    group.add(mainGear);
+    gearPivots.push(mainGear);
+  }
+
   return {
     group,
-    update(throttle: number, timeSec: number): void {
-      const t = THREE.MathUtils.clamp(throttle, 0, 1);
-      const flicker = 0.92 + Math.sin(timeSec * 48) * 0.08 + Math.cos(timeSec * 31) * 0.04;
-      const lengthScale = (0.16 + t * 1.45) * flicker;
-      const widthScale = 0.65 + t * 0.45;
-      flameMat.opacity = 0.15 + t * 0.78;
-      coreMat.opacity = 0.2 + t * 0.75;
+    update(spool: number, afterburner: number, gearTransition: number, timeSec: number): void {
+      const s = THREE.MathUtils.clamp(spool, 0, 1);
+      const ab = THREE.MathUtils.clamp(afterburner, 0, 1);
+      const g = THREE.MathUtils.clamp(gearTransition, 0, 1);
 
-      // Shift flame color from amber-orange toward crisp blue-white at high throttle
+      const flicker = 0.92 + Math.sin(timeSec * 48) * 0.08 + Math.cos(timeSec * 31) * 0.04;
+      const lengthScale = (0.14 + s * 0.68 + ab * 1.15) * flicker;
+      const widthScale = 0.58 + s * 0.25 + ab * 0.35;
+      flameMat.opacity = 0.1 + s * 0.38 + ab * 0.5;
+      coreMat.opacity = 0.12 + s * 0.28 + ab * 0.6;
+
+      // Amber dry core glow -> vivid blue-white afterburner plume
       flameMat.color.setRGB(
         1.0,
-        0.55 + t * 0.28,
-        0.18 + Math.max(0, t - 0.6) * 1.6,
+        0.52 + s * 0.18 + ab * 0.24,
+        0.16 + ab * 0.72,
       );
 
       for (let i = 0; i < outerFlames.length; i++) {
@@ -270,9 +313,16 @@ export function createPlaceholderJet(): JetVisual {
         const inner = innerFlames[i];
         if (!outer || !inner) continue;
         outer.scale.set(widthScale, widthScale, lengthScale);
-        inner.scale.set(widthScale * 0.85, widthScale * 0.85, lengthScale * 0.68);
-        outer.visible = t > 0.02;
-        inner.visible = t > 0.05;
+        inner.scale.set(widthScale * 0.85, widthScale * 0.85, lengthScale * 0.7);
+        outer.visible = s > 0.05 || ab > 0.02;
+        inner.visible = s > 0.12 || ab > 0.02;
+      }
+
+      // Smooth retract pivot aft into belly bay
+      const retractAngle = (1 - g) * (Math.PI * 0.52);
+      for (const pivot of gearPivots) {
+        pivot.rotation.x = retractAngle;
+        pivot.visible = g > 0.02;
       }
     },
     dispose(): void {

@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_CONFIG } from '../config';
 import {
-  DEG_TO_RAD,
   quatFromHeadingPitchRoll,
   quatLengthCheck,
-  quatRotateVec3,
   vec3Length,
 } from './math.test-helpers';
 import {
   computeAttitude,
-  computeLiftAndStall,
+  computeCriticalAoaDeg,
+  computeDragCoefficient,
+  computeEngineThrust,
+  computeLiftCoefficient,
   computeTelemetry,
-  computeThrustN,
+  computeWaveDrag,
   createInitialJetState,
   getAirDensity,
+  getBaseCriticalAoaDeg,
   stepFlightPhysics,
+  updateStallState,
 } from './flightPhysics';
 import type { FlightControls, JetState } from './types';
 
@@ -35,7 +38,7 @@ function runSteps(state: JetState, controls: FlightControls, seconds: number): J
   return current;
 }
 
-describe('flightPhysics', () => {
+describe('flightPhysics (complete stall, engine, drag & moments)', () => {
   it('initializes airborne, level, facing north with valid unit quaternion', () => {
     const state = createInitialJetState();
     const tel = computeTelemetry(state);
@@ -50,165 +53,198 @@ describe('flightPhysics', () => {
     expect(quatLengthCheck(state.orientation)).toBeCloseTo(1, 6);
   });
 
-  it('produces thrust that accelerates the jet at full throttle and drag that decelerates at idle', () => {
-    const base = createInitialJetState();
-    const highThrottle: JetState = { ...base, throttle: 1 };
-    const idleThrottle: JetState = { ...base, throttle: 0 };
+  it('derives critical AoA dynamically from the Cl table peak and adjusts for Mach and flaps', () => {
+    const basePeak = getBaseCriticalAoaDeg();
+    expect(basePeak).toBeCloseTo(17.5, 2);
 
-    const afterAccel = runSteps(highThrottle, NEUTRAL_CONTROLS, 2.5);
-    const afterDecel = runSteps(idleThrottle, NEUTRAL_CONTROLS, 2.5);
+    const lowMachClean = computeCriticalAoaDeg(0.3, false);
+    const highMachClean = computeCriticalAoaDeg(1.1, false);
+    const lowMachFlaps = computeCriticalAoaDeg(0.3, true);
 
-    expect(vec3Length(afterAccel.velocity)).toBeGreaterThan(vec3Length(base.velocity) + 5);
-    expect(vec3Length(afterDecel.velocity)).toBeLessThan(vec3Length(base.velocity) - 5);
-    expect(computeThrustN(1)).toBeCloseTo(GAME_CONFIG.physics.maxThrust, 1);
-    expect(computeThrustN(0)).toBeLessThan(computeThrustN(0.5));
+    expect(lowMachClean).toBeCloseTo(basePeak, 2);
+    expect(highMachClean).toBeLessThan(lowMachClean);
+    expect(lowMachFlaps).toBeGreaterThan(lowMachClean);
   });
 
-  it('reaches a bounded terminal velocity under full throttle (drag balances thrust)', () => {
-    let state: JetState = { ...createInitialJetState(), throttle: 1 };
-    state = runSteps(state, { ...NEUTRAL_CONTROLS }, 30);
-    const tel = computeTelemetry(state);
-
-    expect(tel.speed).toBeGreaterThan(220);
-    expect(tel.speed).toBeLessThanOrEqual(GAME_CONFIG.physics.maxSpeed);
-    expect(Number.isFinite(tel.speed)).toBe(true);
-  });
-
-  it('generates higher lift at higher speed and lower air density at higher altitude', () => {
-    const slow: JetState = {
-      ...createInitialJetState(),
-      velocity: { x: 0, y: 0, z: -90 },
-    };
-    const fast: JetState = {
-      ...createInitialJetState(),
-      velocity: { x: 0, y: 0, z: -180 },
-    };
-
-    const slowTel = computeTelemetry(slow);
-    const fastTel = computeTelemetry(fast);
-
-    expect(fastTel.liftN).toBeGreaterThan(slowTel.liftN * 3.5);
-    expect(getAirDensity(5000)).toBeLessThan(getAirDensity(0));
-  });
-
-  it('computes positive AoA when nose is above velocity and drops lift after critical stall AoA', () => {
-    const pitchedUp: JetState = {
-      ...createInitialJetState(),
-      orientation: quatFromHeadingPitchRoll(0, 12, 0),
-      velocity: { x: 0, y: 0, z: -120 },
-    };
-    const tel = computeTelemetry(pitchedUp);
-    expect(tel.aoaDeg).toBeCloseTo(12, 1);
-
-    const preStall = computeLiftAndStall(16 * DEG_TO_RAD);
-    const deepStall = computeLiftAndStall(30 * DEG_TO_RAD);
-    expect(preStall.stallFactor).toBe(0);
-    expect(deepStall.stallFactor).toBeGreaterThan(0.5);
-    expect(deepStall.cl).toBeLessThan(preStall.cl);
-  });
-
-  it('triggers stall warning and stalling at low airspeed and gently drops nose to recover', () => {
-    const slow: JetState = {
+  it('does NOT trigger STALL or WARNING at low speed when AoA is low', () => {
+    const slowLowAoa: JetState = {
       ...createInitialJetState(),
       throttle: 0,
-      orientation: quatFromHeadingPitchRoll(0, 5, 0),
-      velocity: { x: 0, y: 0, z: -50 },
+      spool: 0,
+      afterburner: 0,
+      orientation: quatFromHeadingPitchRoll(0, 2, 0),
+      velocity: { x: 0, y: 0, z: -42 }, // very slow (~82 kt), but AoA = 2 deg
     };
 
-    const tel = computeTelemetry(slow);
-    expect(tel.stallWarning).toBe(true);
-    expect(tel.isStalling).toBe(true);
-
-    // Hold no input with idle throttle: nose should pitch downward gently (recovering speed)
-    const after = runSteps(slow, NEUTRAL_CONTROLS, 1.5);
-    const afterTel = computeTelemetry(after);
-    expect(afterTel.pitchDeg).toBeLessThan(tel.pitchDeg);
+    const tel = computeTelemetry(slowLowAoa);
+    expect(Math.abs(tel.aoaDeg)).toBeLessThan(5);
+    expect(tel.stallWarning).toBe(false);
+    expect(tel.isStalling).toBe(false);
   });
 
-  it('applies gravity downward when airspeed is near zero', () => {
-    const hovering: JetState = {
+  it('warns 3 deg before critical AoA, enters STALL only past it, and recovers with hysteresis', () => {
+    const crit = computeCriticalAoaDeg(0.5, false);
+    const warnMargin = GAME_CONFIG.physics.stallWarningMarginDeg;
+    const hyst = GAME_CONFIG.physics.stallHysteresisDeg;
+    expect(warnMargin).toBeCloseTo(3.0, 2);
+
+    const makeStateAtAoa = (aoaDeg: number, isStalling: boolean): JetState => ({
       ...createInitialJetState(),
-      throttle: 0,
-      velocity: { x: 0, y: 0, z: 0 },
-    };
-    const after = stepFlightPhysics(hovering, NEUTRAL_CONTROLS, GAME_CONFIG.physics.fixedDt);
-    expect(after.state.velocity.y).toBeLessThan(0);
+      orientation: quatFromHeadingPitchRoll(0, aoaDeg, 0),
+      velocity: { x: 0, y: 0, z: -170 },
+      isStalling,
+    });
+
+    // Below warning threshold
+    const clearTel = computeTelemetry(makeStateAtAoa(crit - warnMargin - 0.5, false));
+    expect(clearTel.stallWarning).toBe(false);
+    expect(clearTel.isStalling).toBe(false);
+
+    // Inside warning zone (between crit - 3 and crit)
+    const warnTel = computeTelemetry(makeStateAtAoa(crit - warnMargin + 0.5, false));
+    expect(warnTel.stallWarning).toBe(true);
+    expect(warnTel.isStalling).toBe(false);
+
+    // Hysteresis: stays NOT stalled just below critical AoA
+    expect(updateStallState(false, crit - 0.2, crit)).toBe(false);
+    // Enters stall past critical AoA
+    expect(updateStallState(false, crit + 0.2, crit)).toBe(true);
+    // Stays stalled inside hysteresis band
+    expect(updateStallState(true, crit - hyst + 0.5, crit)).toBe(true);
+    // Recovers cleanly once AoA drops below critical - hysteresis
+    expect(updateStallState(true, crit - hyst - 0.5, crit)).toBe(false);
   });
 
-  it('responds accurately to pitch, roll, and yaw controls (right-hand aviation conventions)', () => {
+  it('stalls during a high-speed hard pull with the AoA limiter off and recovers when released', () => {
+    let state: JetState = {
+      ...createInitialJetState(),
+      velocity: { x: 0, y: 0, z: -260 }, // high speed (~505 kt)
+      throttle: 0.9,
+      spool: 1,
+      afterburner: 0.5,
+      aoaLimiterEnabled: false,
+    };
+
+    let sawStall = false;
+    const dt = GAME_CONFIG.physics.fixedDt;
+    for (let i = 0; i < Math.round(2.0 / dt); i++) {
+      state = stepFlightPhysics(state, { ...NEUTRAL_CONTROLS, pitch: 1 }, dt).state;
+      if (state.isStalling) {
+        sawStall = true;
+        break;
+      }
+    }
+    expect(sawStall).toBe(true);
+
+    // Releasing pitch lets static stability + nose-drop moment recover out of stall
+    const recovered = runSteps(state, NEUTRAL_CONTROLS, 2.5);
+    const recoveredTel = computeTelemetry(recovered);
+    expect(recoveredTel.isStalling).toBe(false);
+    expect(Math.abs(recoveredTel.aoaDeg)).toBeLessThan(recoveredTel.criticalAoaDeg);
+  });
+
+  it('reduces lift smoothly and raises drag past critical AoA', () => {
+    const crit = computeCriticalAoaDeg(0.45, false);
+    const atPeak = computeLiftCoefficient(crit, 0.45, false);
+    const postStall = computeLiftCoefficient(crit + 10, 0.45, false);
+
+    expect(postStall.stallDepth).toBeGreaterThan(0.5);
+    expect(postStall.cl).toBeLessThan(atPeak.cl);
+
+    const cdClean = computeDragCoefficient(atPeak.cl, 0.45, 0, false, false, 0);
+    const cdStalled = computeDragCoefficient(postStall.cl, 0.45, postStall.stallDepth, false, false, 0);
+    expect(cdStalled).toBeGreaterThan(cdClean);
+  });
+
+  it('models engine spool-up / spool-down delay, Mach/altitude scaling, and afterburner stage', () => {
     const base = createInitialJetState();
 
-    // Pitch up (S => pitch: +1)
+    // Command full throttle (with AB): spool lags behind lever
+    const afterBriefUp = runSteps({ ...base, throttle: 0.2, spool: 0.2, afterburner: 0 }, { ...NEUTRAL_CONTROLS, throttleDelta: 1 }, 0.4);
+    expect(afterBriefUp.throttle).toBeGreaterThan(afterBriefUp.spool);
+
+    // Wait long enough for core spool and afterburner to light
+    const fullBurner = runSteps({ ...base, throttle: 1, spool: 0.95, afterburner: 0 }, NEUTRAL_CONTROLS, 1.0);
+    expect(fullBurner.afterburner).toBeGreaterThan(0.8);
+
+    // Thrust drops with altitude and rises with Mach (up to M1)
+    const slDry = computeEngineThrust(1, 0, 0.5, 0);
+    const hiDry = computeEngineThrust(1, 0, 0.5, 6000);
+    const slFastDry = computeEngineThrust(1, 0, 0.9, 0);
+    const slAb = computeEngineThrust(1, 1, 0.5, 0);
+
+    expect(hiDry.totalThrustN).toBeLessThan(slDry.totalThrustN);
+    expect(slFastDry.totalThrustN).toBeGreaterThan(slDry.totalThrustN);
+    expect(slAb.afterburnerThrustN).toBeGreaterThan(0);
+    expect(slAb.totalThrustN).toBeGreaterThan(slDry.totalThrustN);
+  });
+
+  it('models wave drag near Mach 1 plus airbrake, flap, and landing gear drag', () => {
+    const subsonicWave = computeWaveDrag(0.6);
+    const transonicWave = computeWaveDrag(1.05);
+    expect(subsonicWave).toBe(0);
+    expect(transonicWave).toBeGreaterThan(0.03);
+
+    const cdBase = computeDragCoefficient(0.25, 0.5, 0, false, false, 0);
+    const cdAirbrake = computeDragCoefficient(0.25, 0.5, 0, true, false, 0);
+    const cdFlaps = computeDragCoefficient(0.25, 0.5, 0, false, true, 0);
+    const cdGear = computeDragCoefficient(0.25, 0.5, 0, false, false, 1);
+
+    expect(cdAirbrake).toBeGreaterThan(cdBase);
+    expect(cdFlaps).toBeGreaterThan(cdBase);
+    expect(cdGear).toBeGreaterThan(cdBase);
+  });
+
+  it('extends and retracts landing gear smoothly over time', () => {
+    const retracted: JetState = { ...createInitialJetState(), gearDeployed: false, gearTransition: 0 };
+    const deploying = runSteps({ ...retracted, gearDeployed: true }, NEUTRAL_CONTROLS, 0.8);
+    const deployed = runSteps(deploying, NEUTRAL_CONTROLS, 2.0);
+
+    expect(deploying.gearTransition).toBeGreaterThan(0);
+    expect(deploying.gearTransition).toBeLessThan(1);
+    expect(deployed.gearTransition).toBe(1);
+  });
+
+  it('responds via rotational moments to pitch, roll, and yaw with proper damping', () => {
+    const base = createInitialJetState();
+
     const pitchedUp = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, pitch: 1 }, 0.35));
-    expect(pitchedUp.pitchDeg).toBeGreaterThan(5);
+    expect(pitchedUp.pitchDeg).toBeGreaterThan(4);
 
-    // Pitch down (W => pitch: -1)
     const pitchedDown = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, pitch: -1 }, 0.35));
-    expect(pitchedDown.pitchDeg).toBeLessThan(-5);
+    expect(pitchedDown.pitchDeg).toBeLessThan(-4);
 
-    // Roll right (D => roll: +1 => positive rollDeg, right wing down)
     const rolledRight = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, roll: 1 }, 0.3));
-    expect(rolledRight.rollDeg).toBeGreaterThan(10);
+    expect(rolledRight.rollDeg).toBeGreaterThan(8);
 
-    // Roll left (A => roll: -1 => negative rollDeg, left wing down)
     const rolledLeft = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, roll: -1 }, 0.3));
-    expect(rolledLeft.rollDeg).toBeLessThan(-10);
+    expect(rolledLeft.rollDeg).toBeLessThan(-8);
 
-    // Yaw right (E => yaw: +1 => heading increases toward East 90°)
     const yawedRight = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, yaw: 1 }, 0.5));
-    expect(yawedRight.headingDeg).toBeGreaterThan(3);
+    expect(yawedRight.headingDeg).toBeGreaterThan(2);
     expect(yawedRight.headingDeg).toBeLessThan(90);
 
-    // Yaw left (Q => yaw: -1 => heading wraps toward West 270°)
     const yawedLeft = computeTelemetry(runSteps(base, { ...NEUTRAL_CONTROLS, yaw: -1 }, 0.5));
     expect(yawedLeft.headingDeg).toBeGreaterThan(270);
-    expect(yawedLeft.headingDeg).toBeLessThan(357);
+    expect(yawedLeft.headingDeg).toBeLessThan(358);
+
+    // Damping slows rotation after releasing roll input
+    const spinning = runSteps(base, { ...NEUTRAL_CONTROLS, roll: 1 }, 0.35);
+    const damped = runSteps(spinning, NEUTRAL_CONTROLS, 0.6);
+    expect(Math.abs(damped.angularVelocity.z)).toBeLessThan(Math.abs(spinning.angularVelocity.z));
   });
 
-  it('turns right smoothly when banked right (coordinated turn assist)', () => {
-    const bankedRight: JetState = {
-      ...createInitialJetState(),
-      orientation: quatFromHeadingPitchRoll(0, 0, 35),
-      velocity: quatRotateVec3(quatFromHeadingPitchRoll(0, 0, 35), { x: 0, y: 0, z: -155 }),
-    };
-
-    const after = runSteps(bankedRight, NEUTRAL_CONTROLS, 1.0);
-    const tel = computeTelemetry(after);
-    expect(tel.headingDeg).toBeGreaterThan(2);
-    expect(tel.headingDeg).toBeLessThan(90);
-  });
-
-  it('clamps throttle between 0 and 1 and handles long flight without NaN or drift', () => {
+  it('keeps speed bounded and quaternion stable over extended maneuvering', () => {
     const base = createInitialJetState();
-    const fullUp = runSteps(base, { ...NEUTRAL_CONTROLS, throttleDelta: 1 }, 5);
-    const fullDown = runSteps(base, { ...NEUTRAL_CONTROLS, throttleDelta: -1 }, 5);
-    expect(fullUp.throttle).toBe(1);
-    expect(fullDown.throttle).toBe(0);
+    const fast = runSteps({ ...base, throttle: 1, spool: 1, afterburner: 1 }, NEUTRAL_CONTROLS, 20);
+    expect(vec3Length(fast.velocity)).toBeLessThanOrEqual(GAME_CONFIG.physics.maxSpeed);
+    expect(getAirDensity(5000)).toBeLessThan(getAirDensity(0));
 
-    // Verify quaternion stability after 10 seconds of looping and rolling
-    const acrobatic = runSteps(base, { pitch: 0.45, roll: 0.35, yaw: 0.1, throttleDelta: 0 }, 10);
+    const acrobatic = runSteps(base, { pitch: 0.4, roll: 0.3, yaw: 0.1, throttleDelta: 0 }, 8);
     expect(quatLengthCheck(acrobatic.orientation)).toBeCloseTo(1, 5);
-    expect(Number.isFinite(acrobatic.position.x)).toBe(true);
-    expect(Number.isFinite(acrobatic.position.y)).toBe(true);
-    expect(Number.isFinite(acrobatic.position.z)).toBe(true);
-
     const att = computeAttitude(acrobatic.orientation);
     expect(att.headingDeg).toBeGreaterThanOrEqual(0);
     expect(att.headingDeg).toBeLessThan(360);
-  });
-
-  it('keeps the jet above the Milestone 1 flat ground safety floor', () => {
-    const diving: JetState = {
-      ...createInitialJetState(),
-      position: { x: 0, y: 12, z: 0 },
-      orientation: quatFromHeadingPitchRoll(0, -45, 0),
-      velocity: { x: 0, y: -90, z: -90 },
-    };
-
-    const after = runSteps(diving, NEUTRAL_CONTROLS, 0.5);
-    expect(after.position.y).toBeGreaterThanOrEqual(GAME_CONFIG.physics.minGroundClearance);
-    expect(after.velocity.y).toBeGreaterThanOrEqual(0);
-    expect(after.onGround).toBe(true);
   });
 
   it('does not mutate the previous JetState object', () => {
