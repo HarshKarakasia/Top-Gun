@@ -92,6 +92,7 @@ export class FlightHud {
   private readonly dbgSpoolEl: HTMLElement;
   private readonly dbgThrustEl: HTMLElement;
   private readonly dbgHealthEl: HTMLElement;
+  private readonly fpsEl: HTMLElement;
   private readonly pillGearEl: HTMLElement;
   private readonly pillFlapsEl: HTMLElement;
   private readonly pillBrkEl: HTMLElement;
@@ -109,7 +110,8 @@ export class FlightHud {
     this.root.innerHTML = `
       <div class="hud-badge">
         <strong>${GAME_CONFIG.projectName}</strong>
-        <span>M1 · PART A</span>
+        <span>M2 · OPEN WORLD</span>
+        <span data-el="fps">60 FPS</span>
       </div>
 
       <div class="hud-heading" aria-label="Heading indicator">
@@ -213,6 +215,7 @@ export class FlightHud {
         <span><kbd>X</kbd>Airbrk</span>
         <span><kbd>L</kbd>FBW</span>
         <span><kbd>C</kbd>Cam</span>
+        <span><kbd>T</kbd>SurfTest</span>
         <span><kbd>Num</kbd>/Drag</span>
         <span><kbd>R</kbd>Reset</span>
       </div>
@@ -254,6 +257,7 @@ export class FlightHud {
     this.dbgSpoolEl = query('dbgSpool');
     this.dbgThrustEl = query('dbgThrust');
     this.dbgHealthEl = query('dbgHealth');
+    this.fpsEl = query('fps');
     this.pillGearEl = query('pillGear');
     this.pillFlapsEl = query('pillFlaps');
     this.pillAirbrakeEl = query('pillAirbrake');
@@ -274,13 +278,14 @@ export class FlightHud {
     this.toastTimer = 1.4;
   }
 
-  update(telemetry: FlightTelemetry, dt: number): void {
+  update(telemetry: FlightTelemetry, dt: number, fps = 60): void {
     const { knotsPerMeterPerSec, feetPerMeter, pixelsPerPitchDegree, headingPixelsPerDegree } =
       GAME_CONFIG.hud;
 
     const speedKt = telemetry.speed * knotsPerMeterPerSec;
     this.speedKtEl.textContent = String(Math.round(speedKt));
     this.speedMsEl.textContent = String(Math.round(telemetry.speed));
+    this.fpsEl.textContent = `${Math.round(fps)} FPS`;
 
     const altM = Math.max(0, telemetry.altitude);
     this.altMEl.textContent = String(Math.round(altM));

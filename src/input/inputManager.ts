@@ -11,6 +11,7 @@ export interface InputActions {
   toggleFbwLimiter: boolean;
   toggleCamera: boolean;
   toggleDebug: boolean;
+  debugSurfaceTest: boolean;
 }
 
 export class InputManager {
@@ -25,6 +26,7 @@ export class InputManager {
     toggleFbwLimiter: false,
     toggleCamera: false,
     toggleDebug: false,
+    debugSurfaceTest: false,
   };
 
   private pendingPreset: CameraOrbitInput['preset'] = null;
@@ -49,6 +51,7 @@ export class InputManager {
       if (this.matches(event.code, c.toggleFbwLimiter)) this.pending.toggleFbwLimiter = true;
       if (this.matches(event.code, c.toggleCamera)) this.pending.toggleCamera = true;
       if (this.matches(event.code, c.toggleDebug)) this.pending.toggleDebug = true;
+      if (this.matches(event.code, c.debugSurfaceTest)) this.pending.debugSurfaceTest = true;
 
       // Numpad camera presets (physical codes work with Num Lock ON or OFF)
       if (this.matches(event.code, c.camPresetLeft)) this.pendingPreset = 'left';
@@ -109,6 +112,7 @@ export class InputManager {
       ...c.toggleFbwLimiter,
       ...c.toggleCamera,
       ...c.toggleDebug,
+      ...c.debugSurfaceTest,
       ...c.reset,
       ...c.camOrbitLeft,
       ...c.camOrbitRight,
@@ -202,6 +206,7 @@ export class InputManager {
     this.pending.toggleFbwLimiter = false;
     this.pending.toggleCamera = false;
     this.pending.toggleDebug = false;
+    this.pending.debugSurfaceTest = false;
     return snapshot;
   }
 

@@ -200,6 +200,7 @@ export const GAME_CONFIG = {
     toggleFbwLimiter: ['KeyL'], // toggle +9g/-3g + AoA FBW limiter
     toggleCamera: ['KeyC'], // toggle cockpit / chase camera
     toggleDebug: ['F3'],
+    debugSurfaceTest: ['KeyT'], // cycle surface deflection test pattern
     reset: ['KeyR'],
     // Numpad physical codes (work with Num Lock ON or OFF)
     camOrbitLeft: ['Numpad4'],
@@ -248,14 +249,26 @@ export const GAME_CONFIG = {
   world: {
     groundSize: 28_000,
     groundGridSpacing: 200,
-    fogNear: 1_800,
-    fogFar: 9_500,
-    skyRadius: 12_000,
+    fogNear: 2_600,
+    fogFar: 13_500,
+    skyRadius: 16_000,
     cloudCount: 36,
-    cloudAltitudeMin: 680,
-    cloudAltitudeMax: 1_250,
-    cloudSpread: 6_000,
+    cloudAltitudeMin: 980,
+    cloudAltitudeMax: 1_650,
+    cloudSpread: 8_000,
     sunDirection: { x: 0.48, y: 0.52, z: -0.71 },
+    // Milestone 2: Procedural chunked open world
+    chunkSize: 1_200, // m per terrain tile
+    viewRadiusChunks: 7, // ~8.4 km draw distance
+    lod0RadiusChunks: 2, // high detail near jet
+    lod1RadiusChunks: 4, // medium detail mid-range
+    waterLevel: 0, // sea level Y
+    seed: 1337,
+    runwayHalfWidth: 42,
+    runwayLength: 2_200,
+    runwayBlendMargin: 280,
+    runwayElevation: 12, // safely above sea level
+    floatingOriginThreshold: 4_096, // m before shifting render origin
   },
 
   hud: {
