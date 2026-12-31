@@ -13,10 +13,17 @@ import {
 } from './physics/flightPhysics';
 import { quatRotateVec3 } from './physics/math';
 import type { FlightTelemetry, JetState } from './physics/types';
+import {
+  createPresetSettings,
+  loadGraphicsSettings,
+  saveGraphicsSettings,
+  type GraphicsSettings,
+  type QualityLevel,
+} from './settings/graphicsSettings';
+import { ClipmapTerrain } from './world/clipmapTerrain';
 import { createEnvironment, type Environment } from './world/environment';
 import { createPlaceholderJet, type JetVisual } from './world/jetModel';
 import { MissionVisuals } from './world/missionVisuals';
-import { TerrainManager } from './world/terrainManager';
 
 const SURFACE_TEST_MODES = [
   'OFF',
@@ -35,7 +42,8 @@ export class FlightGame {
   private readonly input: InputManager;
   private readonly jetVisual: JetVisual;
   private readonly environment: Environment;
-  private readonly terrain: TerrainManager;
+  private readonly terrain: ClipmapTerrain;
+  private graphicsSettings: GraphicsSettings;
   private readonly missionManager: MissionManager;
   private readonly combat: CombatSystem;
   private readonly missionVisuals: MissionVisuals;
@@ -84,7 +92,8 @@ export class FlightGame {
     this.chaseCamera = new ChaseCamera(window.innerWidth / Math.max(1, window.innerHeight));
     this.input = new InputManager(canvas);
     this.environment = createEnvironment(this.scene);
-    this.terrain = new TerrainManager(this.scene);
+    this.graphicsSettings = loadGraphicsSettings();
+    this.terrain = new ClipmapTerrain(this.scene, this.graphicsSettings);
     this.missionManager = new MissionManager();
     this.combat = new CombatSystem();
     this.missionVisuals = new MissionVisuals(this.scene);
@@ -97,7 +106,7 @@ export class FlightGame {
     this.jetState = createInitialJetState();
     this.prevState = structuredClone(this.jetState);
     this.combat.spawnWave(this.missionManager.getActiveMission().enemyCount, this.jetState.position);
-    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
+    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.heightmap);
     this.syncVisuals(0, 1);
     this.chaseCamera.reset(this.jetState);
 
@@ -110,6 +119,32 @@ export class FlightGame {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  setQualityPreset(level: QualityLevel): void {
+    this.graphicsSettings = createPresetSettings(level);
+    saveGraphicsSettings(this.graphicsSettings);
+    this.terrain.applySettings(this.graphicsSettings);
+    this.hud.showToast(`QUALITY: ${level.toUpperCase()}`);
+  }
+
+  getGraphicsSettings(): GraphicsSettings {
+    return { ...this.graphicsSettings };
+  }
+
+  updateGraphicsSettings(partial: Partial<GraphicsSettings>): void {
+    this.graphicsSettings = { ...this.graphicsSettings, ...partial };
+    saveGraphicsSettings(this.graphicsSettings);
+    this.terrain.applySettings(this.graphicsSettings);
+  }
+
+  getTerrainStats(): { generationMs: number; frameCostMs: number; rings: number; quality: QualityLevel } {
+    return {
+      generationMs: this.terrain.heightmap.generationMs,
+      frameCostMs: this.terrain.getFrameCostMs(),
+      rings: this.terrain.getRingCount(),
+      quality: this.graphicsSettings.terrainQuality,
+    };
+  }
+
   resetFlight(): void {
     this.jetState = createInitialJetState();
     this.prevState = structuredClone(this.jetState);
@@ -119,7 +154,7 @@ export class FlightGame {
     this.combat.resetWeapons();
     this.missionManager.resetCurrent();
     this.combat.spawnWave(this.missionManager.getActiveMission().enemyCount, this.jetState.position);
-    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
+    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.heightmap);
     this.accumulator = 0;
     this.syncVisuals(0, 1);
     this.chaseCamera.reset(this.jetState);
@@ -139,7 +174,7 @@ export class FlightGame {
     this.originOffset.y = 0;
     this.originOffset.z = 0;
     this.combat.resetWeapons();
-    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
+    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.heightmap);
     this.accumulator = 0;
     this.syncVisuals(0, 1);
     this.chaseCamera.reset(this.jetState);
@@ -254,7 +289,7 @@ export class FlightGame {
         controls,
         fixedDt,
         GAME_CONFIG.physics,
-        this.terrain.sampler,
+        this.terrain.heightmap,
       );
       this.jetState = result.state;
 
