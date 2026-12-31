@@ -1,9 +1,14 @@
 import type { CameraOrbitInput } from '../camera/chaseCamera';
-import { GAME_CONFIG } from '../config';
+import { GAME_CONFIG, type DifficultyId } from '../config';
 import type { FlightControls } from '../physics/types';
 
 export interface InputActions {
   reset: boolean;
+  spawnRunway: boolean;
+  cycleMission: boolean;
+  fireMissile: boolean;
+  deployFlare: boolean;
+  setDifficulty: DifficultyId | null;
   toggleGear: boolean;
   cycleFlaps: boolean;
   toggleAirbrake: boolean;
@@ -19,6 +24,11 @@ export class InputManager {
   private readonly gameCodes: Set<string>;
   private readonly pending: InputActions = {
     reset: false,
+    spawnRunway: false,
+    cycleMission: false,
+    fireMissile: false,
+    deployFlare: false,
+    setDifficulty: null,
     toggleGear: false,
     cycleFlaps: false,
     toggleAirbrake: false,
@@ -44,6 +54,13 @@ export class InputManager {
     if (!event.repeat) {
       const c = GAME_CONFIG.controls;
       if (this.matches(event.code, c.reset)) this.pending.reset = true;
+      if (this.matches(event.code, c.spawnRunway)) this.pending.spawnRunway = true;
+      if (this.matches(event.code, c.cycleMission)) this.pending.cycleMission = true;
+      if (this.matches(event.code, c.fireMissile)) this.pending.fireMissile = true;
+      if (this.matches(event.code, c.deployFlare)) this.pending.deployFlare = true;
+      if (this.matches(event.code, c.diffCadet)) this.pending.setDifficulty = 'cadet';
+      if (this.matches(event.code, c.diffVeteran)) this.pending.setDifficulty = 'veteran';
+      if (this.matches(event.code, c.diffAce)) this.pending.setDifficulty = 'ace';
       if (this.matches(event.code, c.toggleGear)) this.pending.toggleGear = true;
       if (this.matches(event.code, c.cycleFlaps)) this.pending.cycleFlaps = true;
       if (this.matches(event.code, c.toggleAirbrake)) this.pending.toggleAirbrake = true;
@@ -114,6 +131,14 @@ export class InputManager {
       ...c.toggleDebug,
       ...c.debugSurfaceTest,
       ...c.reset,
+      ...c.spawnRunway,
+      ...c.cycleMission,
+      ...c.fireGun,
+      ...c.fireMissile,
+      ...c.deployFlare,
+      ...c.diffCadet,
+      ...c.diffVeteran,
+      ...c.diffAce,
       ...c.camOrbitLeft,
       ...c.camOrbitRight,
       ...c.camOrbitUp,
@@ -196,9 +221,18 @@ export class InputManager {
     };
   }
 
+  isFiringGun(): boolean {
+    return this.isAnyPressed(GAME_CONFIG.controls.fireGun);
+  }
+
   consumeActions(): InputActions {
     const snapshot = { ...this.pending };
     this.pending.reset = false;
+    this.pending.spawnRunway = false;
+    this.pending.cycleMission = false;
+    this.pending.fireMissile = false;
+    this.pending.deployFlare = false;
+    this.pending.setDifficulty = null;
     this.pending.toggleGear = false;
     this.pending.cycleFlaps = false;
     this.pending.toggleAirbrake = false;

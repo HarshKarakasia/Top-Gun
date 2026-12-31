@@ -202,6 +202,14 @@ export const GAME_CONFIG = {
     toggleDebug: ['F3'],
     debugSurfaceTest: ['KeyT'], // cycle surface deflection test pattern
     reset: ['KeyR'],
+    spawnRunway: ['KeyH'], // spawn stationary on home runway for takeoff
+    cycleMission: ['KeyN'], // cycle waypoint/combat mission
+    fireGun: ['Space'], // hold to fire fictional autocannon
+    fireMissile: ['KeyM'], // launch missile (best when locked)
+    deployFlare: ['KeyV'], // deploy infrared decoy flares
+    diffCadet: ['Digit1'],
+    diffVeteran: ['Digit2'],
+    diffAce: ['Digit3'],
     // Numpad physical codes (work with Num Lock ON or OFF)
     camOrbitLeft: ['Numpad4'],
     camOrbitRight: ['Numpad6'],
@@ -276,7 +284,154 @@ export const GAME_CONFIG = {
     feetPerMeter: 3.28084,
     pixelsPerPitchDegree: 4.6,
     headingPixelsPerDegree: 2.2,
+    minimapRangeMeters: 4_500,
+    minimapSizePx: 148,
+  },
+
+  // Milestone 3: Multiple airfields across the open world
+  airfields: [
+    {
+      id: 'home',
+      name: 'BASE ALPHA',
+      x: 0,
+      z: -484, // runway extends south (+Z) and north (-Z) around origin
+      width: 42,
+      length: 2_200,
+      elevation: 12,
+      headingDeg: 0,
+    },
+    {
+      id: 'north',
+      name: 'RIDGE FIELD',
+      x: -2_600,
+      z: -3_800,
+      width: 38,
+      length: 1_900,
+      elevation: 36,
+      headingDeg: 0,
+    },
+    {
+      id: 'east',
+      name: 'COASTAL STRIP',
+      x: 3_600,
+      z: -1_400,
+      width: 38,
+      length: 1_800,
+      elevation: 14,
+      headingDeg: 0,
+    },
+  ] as const,
+
+  // Milestone 3: Waypoint & combat missions
+  missions: [
+    {
+      id: 'patrol',
+      name: 'PATROL ROUTE',
+      waypointRadius: 140,
+      completionBonus: 500,
+      enemyCount: 2,
+      waypoints: [
+        { x: 0, y: 280, z: -1_600 },
+        { x: -1_400, y: 340, z: -2_800 },
+        { x: -2_600, y: 240, z: -3_800 },
+        { x: 1_200, y: 380, z: -3_200 },
+        { x: 0, y: 220, z: -1_200 },
+      ],
+    },
+    {
+      id: 'canyon',
+      name: 'COASTAL RUN',
+      waypointRadius: 130,
+      completionBonus: 750,
+      enemyCount: 3,
+      waypoints: [
+        { x: 1_000, y: 220, z: -1_000 },
+        { x: 2_400, y: 180, z: -1_200 },
+        { x: 3_600, y: 160, z: -1_400 },
+        { x: 2_800, y: 320, z: -3_000 },
+        { x: 400, y: 260, z: -2_400 },
+      ],
+    },
+    {
+      id: 'intercept',
+      name: 'RED INTERCEPT',
+      waypointRadius: 160,
+      completionBonus: 1_000,
+      enemyCount: 4,
+      waypoints: [
+        { x: 0, y: 360, z: -2_000 },
+        { x: -1_800, y: 460, z: -2_200 },
+        { x: 0, y: 520, z: -4_000 },
+        { x: 2_000, y: 420, z: -2_400 },
+      ],
+    },
+  ] as const,
+
+  // Milestone 4: Combat, fictional weapons, flares, AI & difficulty levels
+  combat: {
+    gunFireInterval: 0.085, // s between rounds (~700 rpm)
+    gunMuzzleSpeed: 760, // m/s relative to shooter
+    gunRange: 1_600, // m max travel before despawn
+    gunDamage: 14,
+    gunHitRadius: 16, // forgiving arcade hit sphere
+    gunMaxAmmo: 600,
+
+    missileMaxStock: 6,
+    missileSpeed: 430, // m/s
+    missileTurnRate: 2.35, // rad/s proportional homing
+    missileLifeSec: 9.0,
+    missileDamage: 85,
+    missileHitRadius: 22,
+    missileLockRange: 2_600, // m
+    missileLockConeDeg: 18, // half-angle from nose
+    missileLockTimeSec: 1.35, // seconds in cone to achieve lock
+
+    flareMaxStock: 8,
+    flareCooldownSec: 0.85,
+    flareLifeSec: 3.6,
+    flareAttractRadius: 520, // m missile distraction radius
+
+    enemyMaxHealth: 100,
+    enemyKillScore: 300,
+    waypointScore: 100,
+    enemyPatrolSpeed: 125,
+    enemyChaseSpeed: 175,
+    enemyEvadeSpeed: 190,
+    enemyDetectRange: 2_600,
+    enemyFireRange: 950,
+    enemyEvadeHealth: 45,
+    enemyMissileIntervalSec: 11.0,
+    enemyGunIntervalSec: 0.28,
+
+    difficulties: {
+      cadet: {
+        label: 'CADET',
+        enemyCountBonus: 0,
+        enemySpeedScale: 0.82,
+        enemyDamageScale: 0.55,
+        enemyAccuracyDeg: 10,
+        scoreMultiplier: 1.0,
+      },
+      veteran: {
+        label: 'VETERAN',
+        enemyCountBonus: 1,
+        enemySpeedScale: 1.0,
+        enemyDamageScale: 1.0,
+        enemyAccuracyDeg: 5.5,
+        scoreMultiplier: 1.5,
+      },
+      ace: {
+        label: 'ACE',
+        enemyCountBonus: 2,
+        enemySpeedScale: 1.18,
+        enemyDamageScale: 1.45,
+        enemyAccuracyDeg: 2.8,
+        scoreMultiplier: 2.25,
+      },
+    },
   },
 } as const;
+
+export type DifficultyId = keyof typeof GAME_CONFIG.combat.difficulties;
 
 export type GameConfig = typeof GAME_CONFIG;

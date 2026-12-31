@@ -1,16 +1,21 @@
 import * as THREE from 'three';
+import { CombatSystem } from './ai/enemyAI';
 import { ChaseCamera } from './camera/chaseCamera';
 import { GAME_CONFIG } from './config';
 import { FlightHud } from './hud/hud';
 import { InputManager } from './input/inputManager';
+import { MissionManager } from './missions/missionManager';
 import {
   computeTelemetry,
+  createGroundJetState,
   createInitialJetState,
   stepFlightPhysics,
 } from './physics/flightPhysics';
+import { quatRotateVec3 } from './physics/math';
 import type { FlightTelemetry, JetState } from './physics/types';
 import { createEnvironment, type Environment } from './world/environment';
 import { createPlaceholderJet, type JetVisual } from './world/jetModel';
+import { MissionVisuals } from './world/missionVisuals';
 import { TerrainManager } from './world/terrainManager';
 
 const SURFACE_TEST_MODES = [
@@ -31,6 +36,9 @@ export class FlightGame {
   private readonly jetVisual: JetVisual;
   private readonly environment: Environment;
   private readonly terrain: TerrainManager;
+  private readonly missionManager: MissionManager;
+  private readonly combat: CombatSystem;
+  private readonly missionVisuals: MissionVisuals;
   private readonly hud: FlightHud;
 
   private prevState: JetState;
@@ -77,6 +85,9 @@ export class FlightGame {
     this.input = new InputManager(canvas);
     this.environment = createEnvironment(this.scene);
     this.terrain = new TerrainManager(this.scene);
+    this.missionManager = new MissionManager();
+    this.combat = new CombatSystem();
+    this.missionVisuals = new MissionVisuals(this.scene);
 
     this.jetVisual = createPlaceholderJet();
     this.scene.add(this.jetVisual.group);
@@ -85,6 +96,7 @@ export class FlightGame {
 
     this.jetState = createInitialJetState();
     this.prevState = structuredClone(this.jetState);
+    this.combat.spawnWave(this.missionManager.getActiveMission().enemyCount, this.jetState.position);
     this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
     this.syncVisuals(0, 1);
     this.chaseCamera.reset(this.jetState);
@@ -104,11 +116,34 @@ export class FlightGame {
     this.originOffset.x = 0;
     this.originOffset.y = 0;
     this.originOffset.z = 0;
+    this.combat.resetWeapons();
+    this.missionManager.resetCurrent();
+    this.combat.spawnWave(this.missionManager.getActiveMission().enemyCount, this.jetState.position);
     this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
     this.accumulator = 0;
     this.syncVisuals(0, 1);
     this.chaseCamera.reset(this.jetState);
     this.hud.showToast('RESPAWNED');
+  }
+
+  spawnOnRunway(): void {
+    const home = GAME_CONFIG.airfields[0];
+    this.jetState = createGroundJetState(home.elevation);
+    this.jetState = {
+      ...this.jetState,
+      position: { x: home.x, y: this.jetState.position.y, z: home.z + home.length * 0.36 },
+      parkingBrakeActive: true,
+    };
+    this.prevState = structuredClone(this.jetState);
+    this.originOffset.x = 0;
+    this.originOffset.y = 0;
+    this.originOffset.z = 0;
+    this.combat.resetWeapons();
+    this.telemetry = computeTelemetry(this.jetState, GAME_CONFIG.physics, this.terrain.sampler);
+    this.accumulator = 0;
+    this.syncVisuals(0, 1);
+    this.chaseCamera.reset(this.jetState);
+    this.hud.showToast(`${home.name} · P RELEASE BRAKE`);
   }
 
   private updateFloatingOrigin(): void {
@@ -131,7 +166,7 @@ export class FlightGame {
     const frameDt = Math.min(Math.max(rawDt, 0), GAME_CONFIG.physics.maxFrameDt);
     this.elapsedSec += frameDt;
 
-    // Rolling FPS counter (updated every 0.35s)
+    // Rolling FPS counter
     this.fpsFrames++;
     this.fpsElapsed += rawDt;
     if (this.fpsElapsed >= 0.35) {
@@ -143,6 +178,30 @@ export class FlightGame {
     const actions = this.input.consumeActions();
     if (actions.reset) {
       this.resetFlight();
+    }
+    if (actions.spawnRunway) {
+      this.spawnOnRunway();
+    }
+    if (actions.cycleMission) {
+      const m = this.missionManager.cycleMission();
+      this.combat.resetWeapons();
+      this.combat.spawnWave(m.enemyCount, this.jetState.position);
+      this.hud.showToast(`MISSION: ${m.name}`);
+    }
+    if (actions.setDifficulty) {
+      this.combat.setDifficulty(actions.setDifficulty);
+      this.combat.spawnWave(this.missionManager.getActiveMission().enemyCount, this.jetState.position);
+      this.hud.showToast(`DIFFICULTY: ${GAME_CONFIG.combat.difficulties[actions.setDifficulty].label}`);
+    }
+    if (actions.fireMissile && !this.jetState.crashed) {
+      const fwd = quatRotateVec3(this.jetState.orientation, { x: 0, y: 0, z: -1 });
+      const fired = this.combat.firePlayerMissile(this.jetState.position, fwd, this.jetState.velocity);
+      if (fired) this.hud.showToast('FOX 2!');
+    }
+    if (actions.deployFlare && !this.jetState.crashed) {
+      const right = quatRotateVec3(this.jetState.orientation, { x: 1, y: 0, z: 0 });
+      const popped = this.combat.deployPlayerFlare(this.jetState.position, this.jetState.velocity, right);
+      if (popped) this.hud.showToast('FLARES!');
     }
     if (actions.toggleGear) {
       const next = !this.jetState.gearDeployed;
@@ -183,6 +242,7 @@ export class FlightGame {
     }
 
     const controls = this.input.readControls();
+    const firingGun = this.input.isFiringGun();
     const fixedDt = GAME_CONFIG.physics.fixedDt;
     this.accumulator += frameDt;
 
@@ -198,7 +258,7 @@ export class FlightGame {
       );
       this.jetState = result.state;
 
-      // Water collision check -> crash & respawn prompt
+      // Water collision check
       if (
         !this.jetState.crashed &&
         this.jetState.position.y <= GAME_CONFIG.world.waterLevel + 1.5
@@ -216,6 +276,41 @@ export class FlightGame {
         this.hud.showToast('WATER IMPACT — PRESS R');
       }
 
+      // Milestone 3: Waypoint mission update
+      const diffMult = GAME_CONFIG.combat.difficulties[this.combat.difficulty].scoreMultiplier;
+      const missionRes = this.missionManager.update(this.jetState.position, fixedDt, diffMult);
+      if (missionRes.scoreAwarded > 0) this.combat.addScore(missionRes.scoreAwarded);
+      if (missionRes.missionCompleted) {
+        this.hud.showToast(`MISSION COMPLETE +${missionRes.scoreAwarded}`);
+      } else if (missionRes.waypointReached) {
+        this.hud.showToast(`WAYPOINT CLEARED +${missionRes.scoreAwarded}`);
+      }
+
+      // Milestone 4: Combat, weapons, flares & rule-based enemy AI
+      const playerFwd = quatRotateVec3(this.jetState.orientation, { x: 0, y: 0, z: -1 });
+      const combatEvents = this.combat.step(
+        fixedDt,
+        this.jetState.position,
+        playerFwd,
+        this.jetState.velocity,
+        !this.jetState.crashed,
+        firingGun,
+      );
+      for (const pos of combatEvents.enemyKilledPositions) {
+        this.missionVisuals.spawnExplosion(pos);
+        this.hud.showToast(`SPLASH! +${combatEvents.scoreAwarded}`);
+      }
+      if (combatEvents.playerDamageTaken > 0 && !this.jetState.crashed) {
+        const nextHp = Math.max(0, this.jetState.health - combatEvents.playerDamageTaken);
+        this.jetState = {
+          ...this.jetState,
+          health: nextHp,
+          crashed: nextHp <= 0,
+          lastDamageEvent: nextHp <= 0 ? 'SHOT DOWN' : 'HIT',
+        };
+        if (nextHp <= 0) this.hud.showToast('SHOT DOWN — PRESS R');
+      }
+
       this.telemetry = result.telemetry;
       this.accumulator -= fixedDt;
       steps++;
@@ -227,7 +322,6 @@ export class FlightGame {
 
     this.updateFloatingOrigin();
 
-    // Smooth interpolation alpha between previous & current physics tick!
     const alpha = Math.min(1, Math.max(0, this.accumulator / fixedDt));
     this.syncVisuals(frameDt, alpha);
     this.renderer.render(this.scene, this.chaseCamera.camera);
@@ -257,34 +351,36 @@ export class FlightGame {
     this.jetVisual.group.position.set(ix, iy, iz);
     this.jetVisual.group.quaternion.copy(this.tmpInterpQuat);
 
-    // Optional debug surface test override (key T) to visually inspect each hinge
     const mode = this.surfaceTestIndex;
-    const flapsVisual = mode === 1 ? 1 : this.jetState.flapsTransition;
-    const airbrakeVisual = mode === 2 ? 1 : this.jetState.airbrakeTransition;
-    const elevatorVisual = mode === 3 ? 1 : this.jetState.elevatorDeflection;
-    const aileronVisual = mode === 4 ? 1 : this.jetState.aileronDeflection;
-    const rudderVisual = mode === 5 ? 1 : this.jetState.rudderDeflection;
-    const gearVisual = mode === 6 ? 1 : this.jetState.gearTransition;
-
     this.jetVisual.update(
       {
         spool: this.jetState.spool,
         afterburner: this.jetState.afterburner,
-        gearTransition: gearVisual,
-        flapsTransition: flapsVisual,
-        airbrakeTransition: airbrakeVisual,
-        aileronDeflection: aileronVisual,
-        elevatorDeflection: elevatorVisual,
-        rudderDeflection: rudderVisual,
+        gearTransition: mode === 6 ? 1 : this.jetState.gearTransition,
+        flapsTransition: mode === 1 ? 1 : this.jetState.flapsTransition,
+        airbrakeTransition: mode === 2 ? 1 : this.jetState.airbrakeTransition,
+        aileronDeflection: mode === 4 ? 1 : this.jetState.aileronDeflection,
+        elevatorDeflection: mode === 3 ? 1 : this.jetState.elevatorDeflection,
+        rudderDeflection: mode === 5 ? 1 : this.jetState.rudderDeflection,
         cockpitMode: this.chaseCamera.mode === 'cockpit',
       },
       this.elapsedSec,
     );
 
+    const missionStatus = this.missionManager.getStatus(this.jetState.position);
+    const combatSnap = this.combat.getSnapshot();
+
     this.terrain.update(this.jetState.position, this.originOffset);
     this.environment.update(this.jetVisual.group.position, this.originOffset);
+    this.missionVisuals.update(
+      this.missionManager.getActiveMission(),
+      missionStatus,
+      combatSnap,
+      this.originOffset,
+      this.elapsedSec,
+      dt,
+    );
 
-    // Camera updates AFTER jet using the EXACT SAME interpolated pose!
     this.chaseCamera.update(
       { x: ix, y: iy, z: iz },
       {
@@ -300,7 +396,14 @@ export class FlightGame {
       this.originOffset,
     );
 
-    this.hud.update(this.telemetry, dt, this.currentFps);
+    this.hud.update(
+      this.telemetry,
+      dt,
+      this.currentFps,
+      this.jetState.position,
+      missionStatus,
+      combatSnap,
+    );
   }
 
   dispose(): void {
@@ -313,6 +416,7 @@ export class FlightGame {
     this.input.dispose();
     this.jetVisual.dispose();
     this.terrain.dispose();
+    this.missionVisuals.dispose();
     this.environment.dispose();
     this.hud.dispose();
     this.renderer.dispose();

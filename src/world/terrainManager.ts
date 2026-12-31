@@ -69,57 +69,54 @@ export class TerrainManager {
   }
 
   private buildRunway(): void {
-    const cfg = GAME_CONFIG.world;
-    const width = cfg.runwayHalfWidth;
-    const len = cfg.runwayLength;
-    const centerZ = -len * 0.22; // extends mostly north (-Z)
-    const y = cfg.runwayElevation + 0.12;
-
-    const asphaltGeo = new THREE.PlaneGeometry(width, len);
-    asphaltGeo.rotateX(-Math.PI / 2);
-    const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x2f343a });
-    const asphalt = new THREE.Mesh(asphaltGeo, asphaltMat);
-    asphalt.position.set(0, y, centerZ);
-    this.runwayGroup.add(asphalt);
-    this.disposables.push(asphaltGeo, asphaltMat);
-
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf4f4ec });
-    this.disposables.push(stripeMat);
-
-    // Dashed centerline
-    const dashGeo = new THREE.PlaneGeometry(1.8, 36);
-    dashGeo.rotateX(-Math.PI / 2);
-    this.disposables.push(dashGeo);
-    for (let z = centerZ - len * 0.44; z <= centerZ + len * 0.44; z += 72) {
-      const dash = new THREE.Mesh(dashGeo, stripeMat);
-      dash.position.set(0, y + 0.08, z);
-      this.runwayGroup.add(dash);
-    }
-
-    // Threshold piano keys at both ends
-    const barGeo = new THREE.PlaneGeometry(2.6, 26);
-    barGeo.rotateX(-Math.PI / 2);
-    this.disposables.push(barGeo);
-    for (const end of [-1, 1]) {
-      const endZ = centerZ + end * (len * 0.48);
-      for (let x = -width * 0.36; x <= width * 0.36; x += 6.2) {
-        if (Math.abs(x) < 2) continue;
-        const bar = new THREE.Mesh(barGeo, stripeMat);
-        bar.position.set(x, y + 0.09, endZ);
-        this.runwayGroup.add(bar);
-      }
-    }
-
-    // Runway edge lights
     const lightGeo = new THREE.SphereGeometry(0.55, 6, 6);
     const edgeMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
-    this.disposables.push(lightGeo, edgeMat);
-    for (let z = centerZ - len * 0.48; z <= centerZ + len * 0.48; z += 110) {
-      for (const side of [-1, 1]) {
-        const l = new THREE.Mesh(lightGeo, edgeMat);
-        l.position.set(side * (width * 0.52), y + 0.5, z);
-        this.runwayGroup.add(l);
+    const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x2f343a });
+    const dashGeo = new THREE.PlaneGeometry(1.8, 36);
+    dashGeo.rotateX(-Math.PI / 2);
+    const barGeo = new THREE.PlaneGeometry(2.6, 26);
+    barGeo.rotateX(-Math.PI / 2);
+    this.disposables.push(stripeMat, lightGeo, edgeMat, asphaltMat, dashGeo, barGeo);
+
+    for (const af of GAME_CONFIG.airfields) {
+      const afGroup = new THREE.Group();
+      const y = af.elevation + 0.15;
+      afGroup.position.set(af.x, y, af.z);
+
+      const asphaltGeo = new THREE.PlaneGeometry(af.width, af.length);
+      asphaltGeo.rotateX(-Math.PI / 2);
+      this.disposables.push(asphaltGeo);
+      afGroup.add(new THREE.Mesh(asphaltGeo, asphaltMat));
+
+      // Centerline dashes
+      for (let z = -af.length * 0.44; z <= af.length * 0.44; z += 72) {
+        const dash = new THREE.Mesh(dashGeo, stripeMat);
+        dash.position.set(0, 0.08, z);
+        afGroup.add(dash);
       }
+
+      // Threshold piano keys
+      for (const end of [-1, 1]) {
+        const endZ = end * (af.length * 0.48);
+        for (let x = -af.width * 0.36; x <= af.width * 0.36; x += 6.2) {
+          if (Math.abs(x) < 2) continue;
+          const bar = new THREE.Mesh(barGeo, stripeMat);
+          bar.position.set(x, 0.09, endZ);
+          afGroup.add(bar);
+        }
+      }
+
+      // Edge lights
+      for (let z = -af.length * 0.48; z <= af.length * 0.48; z += 110) {
+        for (const side of [-1, 1]) {
+          const l = new THREE.Mesh(lightGeo, edgeMat);
+          l.position.set(side * (af.width * 0.52), 0.5, z);
+          afGroup.add(l);
+        }
+      }
+
+      this.runwayGroup.add(afGroup);
     }
   }
 

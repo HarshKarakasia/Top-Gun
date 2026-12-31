@@ -1,4 +1,7 @@
+import type { CombatSnapshot } from '../ai/enemyAI';
 import { GAME_CONFIG } from '../config';
+import type { MissionStatus } from '../missions/missionManager';
+import type { Vec3 } from '../physics/math';
 import type { FlightTelemetry } from '../physics/types';
 
 function padHeading(deg: number): string {
@@ -101,6 +104,21 @@ export class FlightHud {
   private readonly pillLimEl: HTMLElement;
   private readonly pillAbEl: HTMLElement;
 
+  // Milestone 3 & 4 HUD elements
+  private readonly missionNameEl: HTMLElement;
+  private readonly missionWpEl: HTMLElement;
+  private readonly missionDistEl: HTMLElement;
+  private readonly scoreEl: HTMLElement;
+  private readonly diffEl: HTMLElement;
+  private readonly gunEl: HTMLElement;
+  private readonly mslEl: HTMLElement;
+  private readonly flrEl: HTMLElement;
+  private readonly hpBarEl: HTMLElement;
+  private readonly lockBannerEl: HTMLElement;
+  private readonly missileAlertEl: HTMLElement;
+  private readonly minimapCanvas: HTMLCanvasElement;
+  private readonly minimapCtx: CanvasRenderingContext2D | null;
+
   private debugVisible = true;
   private toastTimer = 0;
 
@@ -110,9 +128,31 @@ export class FlightHud {
     this.root.innerHTML = `
       <div class="hud-badge">
         <strong>${GAME_CONFIG.projectName}</strong>
-        <span>M2 · OPEN WORLD</span>
+        <span>M3/M4 · AIR & COMBAT</span>
         <span data-el="fps">60 FPS</span>
       </div>
+
+      <div class="hud-mission-box">
+        <div><strong data-el="missionName">PATROL ROUTE</strong></div>
+        <div data-el="missionWp">WP 1 / 5</div>
+        <div data-el="missionDist">1.6 km</div>
+      </div>
+
+      <div class="hud-combat-box">
+        <div class="hud-combat-row"><span>DIFF</span><strong data-el="diff">VETERAN</strong></div>
+        <div class="hud-combat-row"><span>SCORE</span><strong data-el="score">0</strong></div>
+        <div class="hud-combat-row"><span>GUN</span><strong data-el="gun">600</strong></div>
+        <div class="hud-combat-row"><span>MSL</span><strong data-el="msl">6</strong></div>
+        <div class="hud-combat-row"><span>FLR</span><strong data-el="flr">8</strong></div>
+        <div class="hud-health-bar"><div class="hud-health-fill" data-el="hpBar"></div></div>
+      </div>
+
+      <div class="hud-minimap-wrap">
+        <canvas class="hud-minimap" data-el="minimap" width="${GAME_CONFIG.hud.minimapSizePx}" height="${GAME_CONFIG.hud.minimapSizePx}"></canvas>
+      </div>
+
+      <div class="hud-lock-banner" data-el="lockBanner">LOCK</div>
+      <div class="hud-missile-alert" data-el="missileAlert">MISSILE INCOMING · V FLARE</div>
 
       <div class="hud-heading" aria-label="Heading indicator">
         <div class="hud-heading-readout" data-el="heading">000°</div>
@@ -204,19 +244,18 @@ export class FlightHud {
       </div>
 
       <div class="hud-controls">
-        <span><kbd>W</kbd><kbd>S</kbd>Pitch</span>
-        <span><kbd>A</kbd><kbd>D</kbd>Roll</span>
-        <span><kbd>Q</kbd><kbd>E</kbd>Yaw</span>
-        <span><kbd>Shift</kbd><kbd>Ctrl</kbd>Thr</span>
-        <span><kbd>B</kbd>Brake</span>
-        <span><kbd>P</kbd>Park</span>
+        <span><kbd>WASD</kbd>Fly</span>
+        <span><kbd>Space</kbd>Gun</span>
+        <span><kbd>M</kbd>Missile</span>
+        <span><kbd>V</kbd>Flare</span>
+        <span><kbd>N</kbd>Mission</span>
+        <span><kbd>H</kbd>Runway</span>
+        <span><kbd>1-3</kbd>Diff</span>
         <span><kbd>G</kbd>Gear</span>
         <span><kbd>F</kbd>Flaps</span>
-        <span><kbd>X</kbd>Airbrk</span>
-        <span><kbd>L</kbd>FBW</span>
+        <span><kbd>B</kbd>Brake</span>
         <span><kbd>C</kbd>Cam</span>
-        <span><kbd>T</kbd>SurfTest</span>
-        <span><kbd>Num</kbd>/Drag</span>
+        <span><kbd>T</kbd>Surf</span>
         <span><kbd>R</kbd>Reset</span>
       </div>
     `;
@@ -265,6 +304,20 @@ export class FlightHud {
     this.pillParkEl = query('pillPark');
     this.pillLimEl = query('pillLim');
     this.pillAbEl = query('pillAb');
+
+    this.missionNameEl = query('missionName');
+    this.missionWpEl = query('missionWp');
+    this.missionDistEl = query('missionDist');
+    this.scoreEl = query('score');
+    this.diffEl = query('diff');
+    this.gunEl = query('gun');
+    this.mslEl = query('msl');
+    this.flrEl = query('flr');
+    this.hpBarEl = query('hpBar');
+    this.lockBannerEl = query('lockBanner');
+    this.missileAlertEl = query('missileAlert');
+    this.minimapCanvas = query('minimap') as HTMLCanvasElement;
+    this.minimapCtx = this.minimapCanvas.getContext('2d');
   }
 
   toggleDebug(): void {
@@ -278,7 +331,14 @@ export class FlightHud {
     this.toastTimer = 1.4;
   }
 
-  update(telemetry: FlightTelemetry, dt: number, fps = 60): void {
+  update(
+    telemetry: FlightTelemetry,
+    dt: number,
+    fps = 60,
+    jetPos?: Vec3,
+    mission?: MissionStatus,
+    combat?: CombatSnapshot,
+  ): void {
     const { knotsPerMeterPerSec, feetPerMeter, pixelsPerPitchDegree, headingPixelsPerDegree } =
       GAME_CONFIG.hud;
 
@@ -369,12 +429,147 @@ export class FlightHud {
       this.pillAbEl.classList.toggle('ab', telemetry.afterburner > 0.05);
     }
 
+    if (mission) {
+      this.missionNameEl.textContent = mission.name;
+      if (mission.completed) {
+        this.missionWpEl.textContent = 'COMPLETE · PRESS N';
+        this.missionDistEl.textContent = `${mission.elapsedSec.toFixed(1)}s`;
+      } else {
+        this.missionWpEl.textContent = `WP ${mission.waypointIndex + 1} / ${mission.totalWaypoints}`;
+        this.missionDistEl.textContent = `${(mission.distanceToWaypoint / 1000).toFixed(2)} km`;
+      }
+    }
+
+    if (combat) {
+      this.diffEl.textContent = GAME_CONFIG.combat.difficulties[combat.difficulty].label;
+      this.scoreEl.textContent = `${combat.score} (${combat.kills}K)`;
+      this.gunEl.textContent = String(combat.gunAmmo);
+      this.mslEl.textContent = String(combat.missileStock);
+      this.flrEl.textContent = String(combat.flareStock);
+
+      const hpPct = Math.max(0, Math.min(100, telemetry.health));
+      this.hpBarEl.style.width = `${hpPct}%`;
+      this.hpBarEl.classList.toggle('low', hpPct <= 30);
+
+      if (combat.lockedTargetId !== null) {
+        this.lockBannerEl.textContent = 'LOCKED · M FIRE';
+        this.lockBannerEl.className = 'hud-lock-banner locked';
+      } else if (combat.lockTargetId !== null) {
+        this.lockBannerEl.textContent = `LOCKING ${Math.round(combat.lockProgress * 100)}%`;
+        this.lockBannerEl.className = 'hud-lock-banner locking';
+      } else {
+        this.lockBannerEl.className = 'hud-lock-banner';
+      }
+
+      this.missileAlertEl.classList.toggle('active', combat.incomingMissileWarning);
+    }
+
+    if (jetPos && this.minimapCtx) {
+      this.drawMinimap(jetPos, telemetry.headingDeg, mission, combat);
+    }
+
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) {
         this.toastEl.classList.remove('visible');
       }
     }
+  }
+
+  private drawMinimap(
+    jetPos: Vec3,
+    headingDeg: number,
+    mission?: MissionStatus,
+    combat?: CombatSnapshot,
+  ): void {
+    const ctx = this.minimapCtx;
+    if (!ctx) return;
+    const size = this.minimapCanvas.width;
+    const r = size * 0.5;
+    const range = GAME_CONFIG.hud.minimapRangeMeters;
+    const scale = (r - 6) / range;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(r, r, r - 1, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Subtle range rings & crosshairs
+    ctx.strokeStyle = 'rgba(98, 255, 178, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(r, r, r * 0.5, 0, Math.PI * 2);
+    ctx.moveTo(r, 4);
+    ctx.lineTo(r, size - 4);
+    ctx.moveTo(4, r);
+    ctx.lineTo(size - 4, r);
+    ctx.stroke();
+
+    // Convert world (x, z) to heading-up minimap coordinates
+    const rad = (headingDeg * Math.PI) / 180;
+    const cosH = Math.cos(rad);
+    const sinH = Math.sin(rad);
+    const toMap = (wx: number, wz: number): [number, number] => {
+      const dx = wx - jetPos.x;
+      const dz = wz - jetPos.z;
+      const rx = dx * cosH + dz * sinH;
+      const ry = -dx * sinH + dz * cosH;
+      return [r + rx * scale, r + ry * scale];
+    };
+
+    // Airfield runways
+    ctx.strokeStyle = 'rgba(235, 240, 245, 0.75)';
+    ctx.lineWidth = 2.5;
+    for (const af of GAME_CONFIG.airfields) {
+      const [x1, y1] = toMap(af.x, af.z - af.length * 0.5);
+      const [x2, y2] = toMap(af.x, af.z + af.length * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // Active waypoint
+    if (mission?.activeWaypoint) {
+      const [wx, wy] = toMap(mission.activeWaypoint.x, mission.activeWaypoint.z);
+      ctx.strokeStyle = '#3bf0ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Enemies (red blips)
+    if (combat) {
+      ctx.fillStyle = '#ff4a4a';
+      for (const e of combat.enemies) {
+        if (!e.alive) continue;
+        const [ex, ey] = toMap(e.position.x, e.position.z);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Incoming enemy missiles (flashing bright amber)
+      ctx.fillStyle = '#ffbe44';
+      for (const m of combat.missiles) {
+        if (!m.alive || m.owner !== 'enemy') continue;
+        const [mx, my] = toMap(m.position.x, m.position.z);
+        ctx.fillRect(mx - 2.5, my - 2.5, 5, 5);
+      }
+    }
+
+    // Player chevron in center
+    ctx.fillStyle = '#62ffb2';
+    ctx.beginPath();
+    ctx.moveTo(r, r - 6);
+    ctx.lineTo(r + 4.5, r + 5);
+    ctx.lineTo(r, r + 2.5);
+    ctx.lineTo(r - 4.5, r + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
   }
 
   dispose(): void {
